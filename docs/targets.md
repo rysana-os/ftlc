@@ -1,0 +1,13 @@
+# Targets
+
+| Target | Status | Page |
+|---|---|---|
+| x86-64 Linux | stable; the released binary | [x64-linux](targets/x64-linux.md) |
+| arm64 Linux | experimental; built from `src/` | [a64-linux](targets/a64-linux.md) |
+| macOS (Apple silicon) | experimental; built from `src/` | [a64-macos](targets/a64-macos.md) |
+| Windows (x64) | experimental; built from `src/` | [x64-windows](targets/x64-windows.md) |
+| WebAssembly (WASI) | experimental; built from `src/` | [wasm](targets/wasm.md) |
+
+Each target is its own compiler binary; there is no `-target` option. "Experimental" means it passes FTLC's tests
+but has had little real use: please [report bugs](https://rysana.com/ftlc/issues). To get one:
+[build from source](build.md).
