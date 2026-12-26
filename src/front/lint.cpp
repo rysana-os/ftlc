@@ -477,11 +477,11 @@ Type* Parser::declarator(DeclSpec& ds, u32* name, Vec<Var*>* params, bool direct
     }
     declarator_packed_ = ds.packed;
     if (is_ident(S___ftl_packed_field)) next(), declarator_packed_ = true;
-    static const u32 sym_decl_align = interner().intern("__ftl_decl_align"), sym_cleanup = interner().intern("__ftl_cleanup");
+    static const u32 sym_decl_align = interner().intern("__ftl_decl_align");
     if (ds.spec_align != ~0u) ds.align = exchange(ds.spec_align, ~0u);
     if (ds.own_cleanup) ds.cleanup = ds.spec_cleanup, ds.own_cleanup = false;
-    for (; peek().kind == Tok::Ident && peek(1).kind == Tok::LParen && (peek().sym == sym_cleanup || peek().sym == sym_decl_align);) {
-        if (peek().sym == sym_cleanup) {
+    for (; peek().kind == Tok::Ident && peek(1).kind == Tok::LParen && (peek().sym == S___ftl_cleanup || peek().sym == sym_decl_align);) {
+        if (peek().sym == S___ftl_cleanup) {
             if (!ds.own_cleanup) ds.spec_cleanup = ds.cleanup, ds.own_cleanup = true;
             ds.cleanup = cleanup_marker();
             continue;
@@ -1578,8 +1578,7 @@ void Parser::bounds_loop_begin(const Stmt* s) {
 
 void Parser::bounds_loop_end() {
     usize li = bounds_loops_.size() - 1;
-    BoundsLoop L = bounds_loops_.back();
-    bounds_loops_.pop_back();
+    BoundsLoop L = take_back(bounds_loops_);
     usize h0 = bounds_hits_.size();
     while (h0 > 0 && bounds_hits_[h0 - 1].loop == li) --h0;
     if (h0 == bounds_hits_.size()) return;

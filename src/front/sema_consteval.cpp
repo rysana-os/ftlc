@@ -286,7 +286,7 @@ struct ConstEval {
                 if (base->kind == ExprKind::Deref) {
                     Expr* pb = base->a;
                     while (pb->kind == ExprKind::Cast) pb = pb->a;
-                    if (pb->kind == ExprKind::Var && pb->var->name == interner().intern("this")) return field;
+                    if (pb->kind == ExprKind::Var && pb->var->name == S_this) return field;
                     String b = expr_text(base->a);
                     return b.empty() ? b : b + "->" + field;
                 }
@@ -443,8 +443,7 @@ struct ConstEval {
         for (usize b = 0; b < mem.size(); ++b)
             if (!mem[b].heap && !mem[b].dead && !mem[b].opaque) work.push_back(u32(b));
         while (!work.empty()) {
-            u32 b = work.back();
-            work.pop_back();
+            u32 b = take_back(work);
             for (u32 at = 0; at + target_ptr_size <= mem[b].size; at += target_ptr_size) {
                 i64 w = get_ptr(data(b) + at);
                 u64 t = blk_of(w);

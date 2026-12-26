@@ -76,7 +76,7 @@ See [diagnostics](diagnostics.md).
 ## Other commands
 
 ```sh
-ftlc upgrade                    # install the newest release (the x86-64 Linux binary)
+ftlc upgrade                    # install the newest release (x86-64 or arm64 Linux, macOS on Apple silicon)
 ftlc upgrade --check            # only say whether there is one
 ```
 

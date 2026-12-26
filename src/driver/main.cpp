@@ -5,7 +5,6 @@
 #include <cstdlib>
 #include <chrono>
 #include <cstring>
-#include <fcntl.h>
 #include <glob.h>
 #include <signal.h>
 #include <sys/stat.h>
@@ -606,6 +605,7 @@ String help_lines(StringView text, bool c) {
         out += String(H) + "Topics: " + R;
         for (auto [n, text] : help_topics) out += String(n) + " ";
         out += "all\n";
+        if constexpr (Ftl::host_is_experimental) out = Ftl::experimental_host(c) + out;
         std::fwrite(out.data(), 1, out.size(), stdout);
         std::exit(0);
     }
@@ -623,6 +623,7 @@ String help_lines(StringView text, bool c) {
             for (auto [n, text] : help_topics) topics += (topics.empty() ? "" : ", ") + String(n);
             usage(("no help topic '" + String(topic) + "' (topics: " + topics + ", all)").c_str(), nullptr);
         }
+        if constexpr (Ftl::host_is_experimental) out = Ftl::experimental_host(c) + out;
         std::fwrite(out.data(), 1, out.size(), stdout);
         std::exit(0);
     }
@@ -668,6 +669,7 @@ String help_lines(StringView text, bool c) {
     out += String(D) + "all" + R + "\n\n";
     out += String("Learn more:     ") + H + "https://rysana.com/ftlc" + R + "\n";
     out += String("Stay updated:   ") + H + "https://rysana.com/ftlc/news" + R + "\n";
+    if constexpr (Ftl::host_is_experimental) out = Ftl::experimental_host(c) + out;
     std::fwrite(out.data(), 1, out.size(), stdout);
     std::exit(0);
 }
@@ -1108,6 +1110,8 @@ Options parse_args(int argc, char** argv) {
         }
         else if (a == "--version" || a == "-V") {
             print_version(stdout);
+            if constexpr (Ftl::host_is_experimental)
+                std::fputs(Ftl::experimental_host(Ftl::diag_color()).c_str(), stdout);
             std::exit(0);
         } else if (a == "-v") {
             verbose = true;
@@ -1865,7 +1869,7 @@ String asm_for_cpp(StringView s) {
         StringView t = Ftl::asm_trim(line);
         if (!directive && !comment && t.starts_with('#')) {
             StringView w = Ftl::asm_trim(t.substr(1));
-            w = w.substr(0, min(w.size(), w.find_first_not_of("abcdefghijklmnopqrstuvwxyz_")));
+            w = w.substr(0, w.find_first_not_of("abcdefghijklmnopqrstuvwxyz_"));
             directive = contains(directives, w) && !(w.empty() && t.size() > 1);
             if (!directive) line = {};
         }
@@ -2724,7 +2728,7 @@ struct CacheSession {
     Ftl::BuildCache::Result result;
     bool storable = true;
     void inputs_done() { Ftl::Track::recorder = nullptr; }
-    void wrote(char kind, const String& path, StringView bytes) {
+    void wrote(char kind, const String& path, String&& bytes) {
         if (kind == 'x') {
             struct stat st;
             if (lstat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) {
@@ -2732,7 +2736,7 @@ struct CacheSession {
                 return;
             }
         }
-        result.outputs.push_back({kind, path, String(bytes), {}});
+        result.outputs.push_back({kind, path, std::move(bytes), {}});
     }
 };
 CacheSession* cache_session = nullptr;
@@ -3041,7 +3045,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
         String to = opt.dep_file.empty() ? drop_ext(named) + ".d" : opt.dep_file;
         if (to == "-") return write_stdout(rule);
         write_whole(to, rule);
-        if (cache_session) cache_session->wrote('f', to, rule);
+        if (cache_session) cache_session->wrote('f', to, std::move(rule));
     };
     if (opt.preprocess) {
         if (opt.dump_macros) pp_text.out = macro_definitions(lx);
@@ -3148,7 +3152,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
         link_summary(prog, cxx, u);
         String obj = Ftl::Backend::object_file(serialize_unit(u));
         write_whole(object, obj);
-        if (cache_session) cache_session->wrote('f', object, obj);
+        if (cache_session) cache_session->wrote('f', object, std::move(obj));
         if (opt.deps) object_deps();
         diag_summary();
         return 0;
@@ -3312,7 +3316,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     if (cache_session) Ftl::output_copy = &exe_bytes;
     exe.write(opt.output.c_str());
     Ftl::output_copy = nullptr;
-    if (cache_session) cache_session->wrote('x', opt.output, exe_bytes);
+    if (cache_session) cache_session->wrote('x', opt.output, std::move(exe_bytes));
     {
         Vec<String> outputs;
         if (opt.output != "/dev/null" || !opt.plugin_out.empty()) {
@@ -3518,6 +3522,7 @@ static void catch_crashes(const Vec<const char*>& inputs) {
     s += ")";
     for (usize k = 0; k < inputs.size(); ++k) s += (k ? ", " : " while compiling "), s += inputs[k];
     s += "\nThis is a bug in FTLC. Report it: https://rysana.com/ftlc/issues\n";
+    if constexpr (Ftl::host_is_experimental) s += Ftl::experimental_host(false);
     crash_len = min(s.size(), sizeof crash_line);
     std::memcpy(crash_line, s.data(), crash_len);
     Ftl::alternate_signal_stack();
@@ -3719,7 +3724,8 @@ int compile_main(Options& opt) {
         for (const char* in : sources) {
             String out = opt.output_set ? opt.output : source_stem(in) + ".o";
             auto one = [&] {
-                Vec<Unit> units{unit_from_source(opt, in)};
+                Vec<Unit> units;
+                units.push_back(unit_from_source(opt, in));
                 opt.input = in;
                 if (sources.size() > 1) catch_crashes({in});
                 return compile(opt, &units, out.c_str());
@@ -3946,6 +3952,22 @@ extern "C" __attribute__((target("arch=x86-64"), noinline)) void __ftl_cpu_gate(
 #undef FTL_CPUID
 #undef FTL_GATE_HEAD
 #endif
+#if defined(__FTLC__) && defined(__aarch64__) && defined(__linux__)
+#define FTL_GATE_MSG                                                                                                  \
+    "ftlc: this build needs an arm64 CPU with LSE atomics (ARMv8.1: Cortex-A55, A76, Neoverse N1, Graviton2, "      \
+    "Raspberry Pi 5, or newer); missing: LSE\n"
+extern "C" __attribute__((noinline)) void __ftl_cpu_gate(const long* sp) {
+    if (!sp) return;
+    const long* p = sp + sp[0] + 2;
+    while (*p) ++p;
+    for (++p; p[0]; p += 2)
+        if (p[0] == 16 && (p[1] >> 8 & 1)) return;
+    __builtin_syscall(64, 2L, (long)FTL_GATE_MSG, long(sizeof FTL_GATE_MSG - 1));
+    __builtin_syscall(94, 1L);
+    __builtin_unreachable();
+}
+#undef FTL_GATE_MSG
+#endif
 #if defined(__FTLC__)
 extern "C" long __ftl_chunks_all;
 extern "C" __attribute__((weak)) long __ftl_vec_floor;
@@ -3974,6 +3996,8 @@ int main(int argc, char** argv) {
 #if defined(__FTLC__)
 #if defined(__x86_64__) && defined(__linux__)
     if (argc < 0) __ftl_cpu_gate();
+#elif defined(__aarch64__) && defined(__linux__)
+    if (argc < 0) __ftl_cpu_gate(reinterpret_cast<const long*>(argv));
 #endif
     __ftl_chunks_all = 16;
     if (&__ftl_vec_floor) __ftl_vec_floor = 128;

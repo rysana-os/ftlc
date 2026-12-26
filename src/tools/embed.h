@@ -95,7 +95,7 @@ inline String expand_marked_macros(StringView source) {
             m.params = parse_list(def.substr(open + 1, close - open - 1));
             StringView first = def.substr(close + 1);
             bool more = trim(first, " \t\r").ends_with('\\');
-            if (!unescaped(first).empty()) m.lines.push_back(unescaped(first));
+            if (String body = unescaped(first); !body.empty()) m.lines.push_back(std::move(body));
             while (more && i + 1 < lines.size()) {
                 StringView next = lines[++i];
                 more = trim(next, " \t\r").ends_with('\\');
@@ -204,24 +204,26 @@ inline String strip_comments(StringView s) {
 
 inline String runtime_embed(const fs::path& rt, StringView target) {
     StringView arch = target.substr(0, target.find('-')), os = target.substr(target.find('-') + 1);
-    String text = "namespace Ftl {\n", joined;
+    String text = "namespace Ftl {\n";
+    u64 hash = 1469598103934665603ull;
+    constexpr u64 prime = 1099511628211ull;
     for (StringView name : {"runtime_source", "prelude_source"}) {
         bool runtime = name == "runtime_source";
         fs::path path = library_source(rt, runtime ? "runtime" : "prelude", runtime ? ".c" : ".hpp");
         String source = strip_comments(expand_marked_macros(runtime ? runtime_text(path, arch, os) : library_text(path, os)));
         if (source.find(")FTLRT\"") != String::npos) throw std::runtime_error(path.string() + " contains the raw-string terminator");
-        joined += (runtime ? String() : String(1, '\0')) + source;
+        if (!runtime) hash *= prime;
+        for (char c : source) hash = (hash ^ static_cast<u8>(c)) * prime;
         String n(name);
         text += "extern const unsigned long long " + n + "_size;\nconst unsigned long long " + n + "_size = "
                 + std::to_string(source.size()) + "ULL;\n";
-        text += "extern const char* const " + n + ";\nconst char* const " + n + " = R\"FTLRT(" + source + ")FTLRT\";\n";
+        text += "extern const char* const " + n + ";\nconst char* const " + n + " = R\"FTLRT(";
+        text += source;
+        text += ")FTLRT\";\n";
     }
-    u64 hash = 1469598103934665603ull;
-    for (char c : joined)
-        hash = (hash ^ static_cast<u8>(c)) * 1099511628211ull;
     text += "extern const unsigned long long lib_source_hash;\nconst unsigned long long lib_source_hash = "
-            + std::to_string(hash) + "ULL;\n";
-    return text + "}\n";
+            + std::to_string(hash) + "ULL;\n}\n";
+    return text;
 }
 
 inline String rtmemo(const fs::path& dir, String* summary = nullptr) {
@@ -237,10 +239,10 @@ inline String rtmemo(const fs::path& dir, String* summary = nullptr) {
         if (name.starts_with("name-")) names.insert(name.substr(5));
         if (name.size() != 65 || name[32] != '.') continue;
         auto& codes = seen[name.substr(0, 32)];
-        if (!codes.contains(name.substr(33, 32))) codes[name.substr(33, 32)] = read(it->path());
+        if (auto [code, fresh] = codes.try_emplace(name.substr(33)); fresh) code->second = read(it->path());
     }
     String entries, bytes;
-    std::map<String, usize> placed;
+    std::map<StringView, usize> placed;
     usize n = 0, dropped = 0;
     for (auto& [k, codes] : seen) {
         if (codes.size() != 1) {

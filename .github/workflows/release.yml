@@ -1,5 +1,6 @@
-# The release of the pushed commit: FTLC built from src/ by the previous release's compiler, or by g++ when there is
-# none; it must build itself to the same bytes and reproduce every SHA-256 of checksums.txt.
+# The release of the pushed commit: FTLC and its build tools built from src/ by the previous release's compiler, or
+# by g++ when there is none or it fails; it must build itself to the same bytes and reproduce every SHA-256 of
+# checksums.txt.
 name: release
 on:
   push:
@@ -67,12 +68,19 @@ jobs:
           path: seed
           key: ftlc-${{ env.VERSION }}
           restore-keys: ftlc-
+      # The tools and stage 1: each built by the seed when it works, else by g++-14 (a tool to a temporary name first).
       - name: Generated sources
         run: |
           mkdir -p build/gen
-          g++-14 -std=c++23 -O2 src/tools/mkembed.cpp -o build/mkembed
+          if ! { test -x seed/ftlc && seed/ftlc -std=c++23 -O3 src/tools/mkembed.cpp -o build/mkembed.new; }; then
+            g++-14 -std=c++23 -O2 src/tools/mkembed.cpp -o build/mkembed.new
+          fi
+          mv build/mkembed.new build/mkembed
           build/mkembed src build/gen
-          g++-14 -std=c++23 -O1 -Isrc -Ibuild/gen src/tools/mkimage.cpp -o build/mkimage
+          if ! { test -x seed/ftlc && seed/ftlc -std=c++23 -O3 -Isrc -Ibuild/gen src/tools/mkimage.cpp -o build/mkimage.new; }; then
+            g++-14 -std=c++23 -O1 -Isrc -Ibuild/gen src/tools/mkimage.cpp -o build/mkimage.new
+          fi
+          mv build/mkimage.new build/mkimage
           build/mkimage build/gen/libimage.bin build/gen/libimage_embed.cpp
       - name: Stage 1
         run: |

@@ -1239,37 +1239,91 @@ template <class T = double> class gamma_distribution {
 template <class T = int> class binomial_distribution {
  public:
   using result_type = T;
+  static constexpr int __steps = 4;
+  static constexpr int __regions = 2 * __steps + 2;
+  static constexpr double __from = 24;
   T __t;
   double __p;
+  bool __hat = false;
+  double __n, __pp, __m, __w, __lodds, __drift, __rest_m;
+  double __sum[__regions], __top[__regions], __low[2 * __steps], __ratio[2];
   binomial_distribution() : binomial_distribution(1) {}
-  explicit binomial_distribution(T t, double p = 0.5) : __t(t), __p(p) {}
+  explicit binomial_distribution(T t, double p = 0.5) : __t(t), __p(p) {
+    __n = (double)t, __pp = p > 0.5 ? 1 - p : p;
+    const double q = 1 - __pp, odds = __pp / q;
+    __m = floor((__n + 1) * __pp);
+    __w = fmax(1, floor(sqrt(__n * __pp * q) / 2 + 0.5));
+    if (!(__n * __pp >= __from) || __m < __steps * __w + 1) {
+      __low[0] = exp(__n * log1p(-__pp)), __top[0] = odds;
+      return;
+    }
+    __hat = true;
+    __lodds = log(odds), __drift = log((__n - __m) * __pp / (__m * q)), __rest_m = __rest(__m) + __rest(__n - __m);
+    auto up = [&](double k) { return (__n - k) / (k + 1) * odds; };
+    auto down = [&](double k) { return k / (__n - k + 1) / odds; };
+    double right = 1, left = down(__m), total = 0;
+    for (int i = 0; i < __steps; ++i) {
+      const double far_r = __m + (i + 1) * __w - 1, far_l = __m - (i + 1) * __w;
+      __top[2 * i] = right, __low[2 * i] = exp(__log_ratio(far_r)), right = __low[2 * i] * up(far_r);
+      __top[2 * i + 1] = left, __low[2 * i + 1] = exp(__log_ratio(far_l)), left = __low[2 * i + 1] * down(far_l);
+    }
+    const double start_r = __m + __steps * __w, start_l = __m - __steps * __w - 1, rr = up(start_r), rl = down(start_l);
+    __top[2 * __steps] = right, __ratio[0] = log(rr);
+    __top[2 * __steps + 1] = left, __ratio[1] = log(rl);
+    for (int r = 0; r < __regions; ++r) {
+      total += r < 2 * __steps ? __w * __top[r] : __top[r] / (1 - (r == 2 * __steps ? rr : rl));
+      __sum[r] = total;
+    }
+  }
   T t() const { return __t; }
   double p() const { return __p; }
   void reset() {}
-  template <class G> static double __ftl_search(G& g, double n, double q) {
-    if (q > 0.5) return n - __ftl_search(g, n, 1 - q);
-    if (n == 0 || q == 0) return 0;
-    const double odds = q / (1 - q), none = exp(n * log1p(-q));
+  static double __rest(double x) {
+    constexpr double b2 = 1.0 / 6, b4 = -1.0 / 30, b6 = 1.0 / 42, b8 = -1.0 / 30;
+    const double r = 1 / x, r2 = r * r;
+    return r * (b2 / 2 + r2 * (b4 / 12 + r2 * (b6 / 30 + r2 * (b8 / 56))));
+  }
+  double __log_ratio(double k) const {
+    const double j = k - __m, rest = __n - k;
+    if (k < 16 || rest < 16)
+      return lgamma(__m + 1) - lgamma(k + 1) + lgamma(__n - __m + 1) - lgamma(rest + 1) + j * __lodds;
+    return j * __drift - (k + 0.5) * log1p(j / __m) - (rest + 0.5) * log1p(-j / (__n - __m)) + __rest_m - __rest(k)
+           - __rest(rest);
+  }
+  template <class G> double __search(G& g) const {
+    if (__n == 0 || __pp == 0) return 0;
     for (;;) {
-      double left = __ftl_canonical(g), mass = none;
-      for (double k = 0; k <= n; ++k) {
+      double left = __ftl_canonical(g), mass = __low[0];
+      for (double k = 0; k <= __n; ++k) {
         if (left < mass) return k;
         left -= mass;
-        mass *= (n - k) / (k + 1) * odds;
+        mass *= (__n - k) / (k + 1) * __top[0];
+      }
+    }
+  }
+  template <class G> double __reject(G& g) const {
+    for (;;) {
+      const double pick = __ftl_canonical(g) * __sum[__regions - 1];
+      int r = 0;
+      while (r < __regions - 1 && pick >= __sum[r]) ++r;
+      const double u = __ftl_canonical(g);
+      if (r < 2 * __steps) {
+        const double from = r ? __sum[r - 1] : 0, at = fmin(floor((pick - from) / (__sum[r] - from) * __w), __w - 1);
+        const double out = (r >> 1) * __w + at, k = r & 1 ? __m - 1 - out : __m + out;
+        const double h = u * __top[r];
+        if (h < __low[r] || h < exp(__log_ratio(k))) return k;
+      } else {
+        const int side = r - 2 * __steps;
+        const double j = floor(log(1 - __ftl_canonical(g)) / __ratio[side]);
+        const double k = side ? __m - __steps * __w - 1 - j : __m + __steps * __w + j;
+        if (k < 0 || k > __n) continue;
+        if (log(u * __top[r]) + j * __ratio[side] < __log_ratio(k)) return k;
       }
     }
   }
   template <class G> T operator()(G& g) {
     const bool flip = __p > 0.5;
-    double n = (double)__t, q = flip ? 1 - __p : __p, below = 0;
-    while (n * q >= 16 && n > 32) {
-      const double a = floor(n / 2) + 1, b = n + 1 - a;
-      const double ga = gamma_distribution<double>(a)(g), gb = gamma_distribution<double>(b)(g);
-      const double x = ga / (ga + gb);
-      if (x >= q) n = a - 1, q = q / x;
-      else below += a, n = b - 1, q = (q - x) / (1 - x);
-    }
-    const double count = below + __ftl_search(g, n, q);
+    const double count = __hat ? __reject(g) : __search(g);
     return (T)(flip ? (double)__t - count : count);
   }
   __FTL_DIST_PARAM2(binomial_distribution, T, t, 1, double, p, 0.5, 0, __t, __ftl_nd_text<double>{})

@@ -123,8 +123,7 @@ static char* __ftl_lex_float(char* sbuf, int k0, int width) {
     if (k == sk && !word && (c == '-' || c == '+') && k == 0) { ok = 1; sk = 1; }
     else if (word) {
       const char* w = (buf[sk] | 32) == 'i' ? "infinity" : "nan";
-      int i = k - sk;
-      ok = i < (int)strlen(w) && lc == w[i];
+      ok = lc == w[k - sk];
     } else if (k == sk && (lc == 'i' || lc == 'n')) ok = word = 1;
     else if (k == sk + 1 && lc == 'x' && buf[sk] == '0') ok = hex = 1, hd = 0;
     else if (c >= '0' && c <= '9') ok = 1, hd += !ex;

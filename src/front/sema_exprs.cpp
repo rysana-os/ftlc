@@ -996,7 +996,7 @@ static void check_vector_shape(const Type* elem, i64 bytes, SrcLoc loc) {
 Type* Parser::cxx_gvec(Type* elem, i64 bytes, SrcLoc loc) {
     check_vector_shape(elem, bytes, loc);
     prog_.gnu_vectors = true;
-    const Entry* e = lookup_q(qual_std, interner().intern("__ftl_gvec"));
+    const Entry* e = lookup_q(qual_std, S___ftl_gvec);
     if (!e || e->kind != EntryKind::Template) return gnu_vector(elem, bytes, loc);
     Type* t = instantiate_class(static_cast<TemplateDef*>(e->p), {TArg{elem, 0}, TArg{nullptr, bytes}});
     complete_lazy(t);
@@ -2528,7 +2528,7 @@ Expr* Parser::compound_assign(ExprKind op, Expr* l, Expr* r, SrcLoc loc) {
         Expr* pre = nullptr;
         Expr* lv = bind_once(lvalue_node(l), pre, loc);
         Expr* a = assign(lv, binary(op, lv, r, loc));
-        return pre ? comma(pre, a) : a;
+        return comma(pre, a);
     }
     if (Expr* s = compound_rhs_first(op, l, r, loc)) return s;
     if (cxx() && l->kind == ExprKind::Assign && l->ty->is_scalar() && is_simple_lvalue(l->a))
@@ -2561,7 +2561,7 @@ Expr* Parser::compound_assign(ExprKind op, Expr* l, Expr* r, SrcLoc loc) {
     Expr* pre = nullptr;
     Expr* lv = bind_once(l, pre, loc);
     Expr* a = assign(lv, binary(op, lv, r, loc));
-    return pre ? comma(pre, a) : a;
+    return comma(pre, a);
 }
 
 bool Parser::has_effects(Expr* e) {
@@ -2581,7 +2581,7 @@ bool Parser::has_effects(Expr* e) {
 }
 
 Expr* Parser::bind_once(Expr* e, Expr*& pre, SrcLoc loc) {
-    auto then = [&](Expr* x) { pre = pre ? comma(pre, x) : x; };
+    auto then = [&](Expr* x) { pre = comma(pre, x); };
     if (!fn_) return e;
     if (e->is_lvalue()) {
         if (is_simple_lvalue(e)) return e;
@@ -2658,7 +2658,7 @@ Expr* Parser::incdec(Expr* l, bool inc, bool post, SrcLoc loc) {
             Var* t = new_temp(l->ty, loc);
             e = comma(comma(assign(var_ref(t, loc), l), step), var_ref(t, loc));
         }
-        return pre ? comma(pre, e) : e;
+        return comma(pre, e);
     }
     if (cxx() && (l->ty->is_struct() || l->ty->is_enum)) {
         Vec<Expr*> ops{l};
@@ -2835,7 +2835,7 @@ Expr* Parser::index(Expr* base, Expr* idx, SrcLoc loc) {
         Expr* pre;
         Expr* b = str_bind(base, &pre);
         Expr* r = deref(binary(ExprKind::Add, str_data(b), idx, loc), loc);
-        return pre ? comma(pre, r) : r;
+        return comma(pre, r);
     }
     if (idx->ty->is_ptr() || idx->ty->kind == TypeKind::Array) {
         if (cxx() && has_effects(base) && has_effects(idx)) {

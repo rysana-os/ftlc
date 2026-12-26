@@ -29,7 +29,7 @@ struct Tk {
 
 inline bool id_start(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
 
-inline void scan_file(StringView s, Vec<Tk>& out, Vec<Pair<String, u32>>& sys) {
+inline u32 scan_file(StringView s, Vec<Tk>& out, Vec<Pair<String, u32>>& sys) {
     u32 line = 1, lb_line = 1;
     usize lb = 0;
     bool line_start = true, dir = false;
@@ -105,6 +105,7 @@ inline void scan_file(StringView s, Vec<Tk>& out, Vec<Pair<String, u32>>& sys) {
         out.push_back({s.substr(i, 1), line, 0, 'p', dir});
         ++i;
     }
+    return line - 1;
 }
 
 inline bool keyword(StringView w) {
@@ -256,11 +257,10 @@ inline void include_report(const Vec<IncludeFile>& files, const Vec<IncludeEdge>
     for (const IncludeEdge& e : edges) opaque[e.parent] = 0;
     for (usize f = 0; f < n; ++f) {
         if (opaque[f]) continue;
-        Incl::scan_file(files[f].text, toks[f], sys[f]);
+        lines[f] = Incl::scan_file(files[f].text, toks[f], sys[f]);
         if (files[f].header) declared_names(toks[f], declared[f]);
         for (const Tk& t : toks[f])
             if (t.kind == 'i') uses[f].insert(t.text);
-        for (char c : files[f].text) lines[f] += c == '\n';
     }
     Vec<Vec<u32>> kids(n);
     for (const IncludeEdge& e : edges) kids[e.parent].push_back(e.child);
@@ -345,9 +345,7 @@ inline void include_report(const Vec<IncludeFile>& files, const Vec<IncludeEdge>
         u32 drop = 0;
         for (usize g = 0; g < n; ++g) {
             if (!reach[h][g]) continue;
-            bool other = false;
-            for (u32 c : kids[f]) other = other || (c != h && reach[c][g]);
-            if (!other) drop += lines[g];
+            if (none_of(kids[f], [&](u32 c) { return c != h && reach[c][g]; })) drop += lines[g];
         }
         unused_kids[f].push_back(u32(h));
         ++unused_project;
@@ -361,8 +359,7 @@ inline void include_report(const Vec<IncludeFile>& files, const Vec<IncludeEdge>
     for (usize f = 0; f < n; ++f)
         if (!files[f].header) kept[f] = 1, work.push_back(u32(f));
     while (!work.empty()) {
-        u32 f = work.back();
-        work.pop_back();
+        u32 f = take_back(work);
         for (u32 c : kids[f])
             if (!kept[c] && !contains(unused_kids[f], c)) kept[c] = 1, work.push_back(c);
     }

@@ -718,14 +718,28 @@ int strncasecmp(const char* a, const char* b, unsigned long n) {
   }
   return 0;
 }
+static char* __ftl_casestr_linear(const char* h, const char* n, unsigned long k) {
+  unsigned long hn = 0, hh = 0, pw = 1, B = 0x100000001b3UL;
+  for (unsigned long i = 0; i < k; i++) {
+    if (!h[i]) return 0;
+    hn = hn * B + tolower((unsigned char)n[i]), hh = hh * B + tolower((unsigned char)h[i]), pw *= B;
+  }
+  for (;; h++) {
+    if (hh == hn && !strncasecmp(h, n, k)) return (char*)h;
+    if (!h[k]) return 0;
+    hh = hh * B + tolower((unsigned char)h[k]) - pw * tolower((unsigned char)h[0]);
+  }
+}
 char* strcasestr(const char* h, const char* n) {
   unsigned long k = strlen(n);
   if (!k) return (char*)h;
   char first[3] = {(char)tolower((unsigned char)n[0]), (char)toupper((unsigned char)n[0]), 0};
-  for (;; h++) {
+  const char* h0 = h;
+  for (unsigned long work = 0;; h++) {
     h += __ftl_span(h, first, 0);
     if (!*h) return 0;
     if (!strncasecmp(h, n, k)) return (char*)h;
+    if ((work += k) > 256 * (unsigned long)(h - h0) + 1048576) return __ftl_casestr_linear(h + 1, n, k);
   }
 }
 int strcoll(const char* a, const char* b) { return strcmp(a, b); }
@@ -745,8 +759,8 @@ char* strerror_r(int e, char* buf, unsigned long n) {
 #else
 int strerror_r(int e, char* buf, unsigned long n) {
   char* m = strerror(e);
-  strlcpy(buf, m, n);
-  return m == __ftl_strerror_buf ? 22 : strlen(m) >= n ? 34 : 0;
+  unsigned long len = strlcpy(buf, m, n);
+  return m == __ftl_strerror_buf ? 22 : len >= n ? 34 : 0;
 }
 char* __ftl_strerror_gnu(int e, char* buf, unsigned long n) {
   char* m = strerror(e);

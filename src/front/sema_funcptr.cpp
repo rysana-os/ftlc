@@ -104,7 +104,7 @@ i64 Parser::func_id(Func* f, Type* sig) {
         addr_taken_[sig_key(view != f ? visible_func_type(f) : sig)].push_back(f);
     }
     i64 r = id;
-    if (view != f && !func_ids_.contains(view)) func_ids_[view] = r, addr_taken_[sig_key(sig)].push_back(view);
+    if (view != f && func_ids_.try_emplace(view, r).second) addr_taken_[sig_key(sig)].push_back(view);
     return r;
 }
 
@@ -1184,7 +1184,7 @@ Expr* Parser::assign_function(Expr* obj, Expr* c, SrcLoc loc, Expr* made) {
                 cast(assign_function(obj, lib_call("__ftl_fp_wrap", {var_ref(q, loc)}, loc), loc), void_type),
                 cast(assign_function(obj, int_lit(0, long_type, loc), loc), void_type)}, loc);
             Expr* r = comma(assign(var_ref(q, loc), c), k);
-            return comma(pre ? comma(pre, r) : r, obj);
+            return comma(comma(pre, r), obj);
         }
     }
     if (static bool inner = false; !inner && fn_ && is_function_wrapper(c->ty) && c->ty->sd != wt->sd
@@ -1198,7 +1198,7 @@ Expr* Parser::assign_function(Expr* obj, Expr* c, SrcLoc loc, Expr* made) {
         k->b = cast(assign_function(obj, c, loc), void_type);
         inner = false;
         k->c = cast(assign_function(obj, int_lit(0, long_type, loc), loc), void_type);
-        return comma(pre ? comma(pre, k) : k, obj);
+        return comma(comma(pre, k), obj);
     }
     Expr* id;
     Expr* ob = int_lit(0, ptr(void_type), loc);

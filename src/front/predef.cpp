@@ -8,9 +8,6 @@
 #include "front/unsupported.h"
 #include "plugin/plugin.cpp"
 
-#include <cmath>
-#include <cstdio>
-#include <cstring>
 #include <ctime>
 
 #include "support/parallel.h"
@@ -34,7 +31,7 @@ const char* token_name(Tok kind) { return token_names[int(kind)]; }
 
 static u32 first_ident_id = 0;
 static const Pair<const char*, long> cxx_feature_macros[] = {
-    {"__cpp_range_based_for", 201603}, {"__cpp_nsdmi", 200809}, {"__cpp_ref_qualifiers", 200710},
+    {"__cpp_range_based_for", 202211}, {"__cpp_nsdmi", 200809}, {"__cpp_ref_qualifiers", 200710},
     {"__cpp_attributes", 200809}, {"__cpp_rtti", 199711}, {"__cpp_namespace_attributes", 201411},
     {"__cpp_enumerator_attributes", 201411}, {"__cpp_concepts", 201907}, {"__cpp_impl_three_way_comparison", 201907},
     {"__cpp_designated_initializers", 201707}, {"__cpp_consteval", 201811}, {"__cpp_constinit", 201907},

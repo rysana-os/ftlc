@@ -66,7 +66,7 @@ Expr* Parser::use_var(Var* v, SrcLoc loc) {
     if (v->bf && !captures_bitfield(v)) return member(use_var(v->bf_obj, loc), *v->bf);
     if (v->const_agg && !v->global && !constexpr_image_of_.empty() && fn_ && !owns_var(fn_, v))
         if (auto it = constexpr_image_of_.find(v); it != constexpr_image_of_.end()) return var_ref(it->second, loc);
-    if (lambdas_.empty() || v->global || fn_ != lambdas_.back()->fn || owns_var(fn_, v)) return var_ref(v, loc);
+    if (lambdas_.empty() ||v->global || fn_ != lambdas_.back()->fn || owns_var(fn_, v)) return var_ref(v, loc);
     if (no_capture_fn_ == fn_ && !(v->name == S_this && lambdas_.back()->star_this)
         && !(!vla_types_.empty() && vla_types_.contains(v) && can_capture(v, lambdas_.size() - 1))) {
         if (none_of(lambdas_.back()->caps, [v](const auto& c) { return c.var == v; }))

@@ -574,7 +574,8 @@ bool read_fd(int fd, String& out, bool any_kind) {
     bool ok = ::fstat(fd, &st) == 0 && (any_kind || S_ISREG(st.st_mode)) && !S_ISDIR(st.st_mode);
     if (!ok && st.st_mode) errno = S_ISDIR(st.st_mode) ? EISDIR : EINVAL;
     out.clear();
-    if (ok) out.resize(S_ISREG(st.st_mode) ? usize(st.st_size) + 1 : 0);
+    if (ok)
+        out.resize_and_overwrite(S_ISREG(st.st_mode) ? usize(st.st_size) + 1 : 0, [](char*, usize m) { return m; });
     usize n = 0;
     while (ok) {
         if (n == out.size()) out.resize(n + 16384);

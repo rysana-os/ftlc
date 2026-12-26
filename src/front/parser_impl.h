@@ -3840,7 +3840,7 @@ class Parser {
     Vec<usize> user_using_pos_;
     UnorderedMap<usize, Pair<u32, u32>> using_views_;
     static constexpr i64 pattern_pack_marker = -7;
-    Type* pattern_pack(usize from, usize to, bool param = false);
+    Type* pattern_pack(usize from, usize to);
     UnorderedSet<const StructDef*> deleted_ctor_classes_;
     UnorderedMap<const StructDef*, Vec<Pair<u32, Vec<Func*>>>> using_hidden_;
     UnorderedSet<const Type*> unsigned_enums_;

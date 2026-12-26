@@ -17,6 +17,15 @@
 #include "support/sha256.h"
 #include "version.h"
 
+namespace Ftl {
+
+inline String experimental_host(bool color) {
+    return String(color ? "\x1b[1;33m" : "") + "experimental:" + (color ? "\x1b[0m" : "") + " FTLC on "
+           + experimental_host_name + " is not yet tested like x86-64 Linux; see https://rysana.com/ftlc\n";
+}
+
+}
+
 namespace Ftl::Upgrade {
 
 inline constexpr const char* site = "https://rysana.com/ftlc/";
@@ -216,9 +225,12 @@ inline int main(int argc, char** argv) {
     }
     if (want == "-") return fail("%s is not a checksum list (two lines for %s)", base + "checksums.txt", asset);
     if (want.empty()) return fail("%s has no ftlc for %s", version, host);
-    if (check)
-        return std::printf("ftlc %s%s%s %sis available%s for %s %s(this is %s)%s\n", s.bold, version.c_str(), s.reset,
-                           s.good, s.reset, host.c_str(), s.dim, now.c_str(), s.reset), 0;
+    if (check) {
+        std::printf("ftlc %s%s%s %sis available%s for %s %s(this is %s)%s\n", s.bold, version.c_str(), s.reset, s.good,
+                    s.reset, host.c_str(), s.dim, now.c_str(), s.reset);
+        if constexpr (host_is_experimental) std::fputs(experimental_host(*s.bold).c_str(), stdout);
+        return 0;
+    }
     char exe[4096];
     ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     String self(exe, usize(std::max<ssize_t>(n, 0)));
@@ -251,6 +263,7 @@ inline int main(int argc, char** argv) {
     }
     std::printf("ftlc %s%s%s %sinstalled%s %s(was %s)%s\n\nWhat changed:   %shttps://rysana.com/ftlc/news%s\n", s.bold,
                 version.c_str(), s.reset, s.good, s.reset, s.dim, now.c_str(), s.reset, s.head, s.reset);
+    if constexpr (host_is_experimental) std::fputs(experimental_host(*s.bold).c_str(), stdout);
     return 0;
 }
 #else

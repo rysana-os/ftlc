@@ -775,12 +775,12 @@ void Parser::note_lookup_change() {
     lookup_gen_depth_ = max(lookup_gen_depth_, depth());
 }
 
-Type* Parser::pattern_pack(usize from, usize to, bool param) {
+Type* Parser::pattern_pack(usize from, usize to) {
     usize ell = toks_[to].kind == Tok::Ellipsis ? to + 1 : to;
-    while (param && ell > from && !(toks_[ell - 1].kind == Tok::Ellipsis && (ell > to || toks_[ell].kind == Tok::Ident)))
+    while (ell > from && !(toks_[ell - 1].kind == Tok::Ellipsis && (ell > to || toks_[ell].kind == Tok::Ident)))
         --ell;
     Vec<Pair<usize, usize>> inner;
-    if (param && ell > from) inner_expansions(from, ell - 1, inner);
+    if (ell > from) inner_expansions(from, ell - 1, inner);
     for (usize k = from, ii = 0; k < to; ++k)
         if (ii < inner.size() && k >= inner[ii].first) k = inner[ii++].second;
         else if (toks_[k].kind == Tok::Ident)

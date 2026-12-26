@@ -2772,6 +2772,7 @@ bool Parser::starts_with_functional_cast(usize k) {
     while (peek(j).kind == Tok::Ident && peek(j + 1).kind == Tok::ColonColon) {
         Type* next = nullptr;
         if (cls && cls->has_own_nested()) {
+            if (cls->is_struct() && cls->sd->lazy && !in_pattern_ && !is_dependent(cls)) complete_lazy(cls);
             next = cls->sd->nested_named(peek(j).sym);
         } else if (known) {
             const Entry* e = q != -1 && !cls ? lookup_q(q, peek(j).sym) : lookup(peek(j).sym);
@@ -4002,7 +4003,7 @@ Type* Parser::declarator(Type* base, u32* name, Vec<Var*>* params, bool direct_i
             u8 pcv = decl_cv_;
             bool bound_pack = saw_ellipsis_ && !find_pack(pt);
             if (cxx() && pack_types_ && ((!saw_ellipsis_ && is(Tok::Ellipsis)) || bound_pack))
-                if (Type* epk = pattern_pack(param_from, pos_, true)) {
+                if (Type* epk = pattern_pack(param_from, pos_)) {
                     u32 ename = bound_pack ? pname : (next(), is(Tok::Ident) ? next().sym : 0);
                     saw_ellipsis_ = false;
                     if (epk->count == Type::unknown_count) {
@@ -6934,7 +6935,7 @@ Expr* Parser::static_ref_temps(usize rb, usize tm, Func* f, SrcLoc loc) {
                 || (!x->var->global && contains(f->locals, x->var)))) {
             to_static(x->var, f, "__ref");
             Expr* r = register_static_dtor(x->var, cast(int_lit(0, int_type, loc), void_type), loc);
-            seq = seq ? comma(seq, r) : r;
+            seq = comma(seq, r);
         }
     ref_bound_.resize(min(ref_bound_.size(), rb));
     return seq;

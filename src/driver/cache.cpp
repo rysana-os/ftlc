@@ -64,7 +64,10 @@ inline void mark(const Config& c) {
         if (!d) return;
         bool empty = true;
         while (struct dirent* e = readdir(d))
-            if (std::strcmp(e->d_name, ".") != 0 && std::strcmp(e->d_name, "..") != 0) empty = false;
+            if (std::strcmp(e->d_name, ".") != 0 && std::strcmp(e->d_name, "..") != 0) {
+                empty = false;
+                break;
+            }
         closedir(d);
         if (!empty) return;
     }

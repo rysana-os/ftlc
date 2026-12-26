@@ -1926,8 +1926,8 @@ bool Parser::var_template_spec(TemplateDef* td) {
             for (auto& [sym, nt] : c->sd->nested_templates)
                 if (sym == toks_[k].sym) member = nt;
         bool ranges_q = k >= 2 && toks_[k - 1].kind == Tok::ColonColon && toks_[k - 2].kind == Tok::Ident
-            && interner().name(toks_[k - 2].sym) == "ranges";
-        bool in_ranges = cur_ns_ && nss_[cur_ns_].sym && interner().name(nss_[cur_ns_].sym) == "ranges";
+            && toks_[k - 2].sym == S_ranges;
+        bool in_ranges = cur_ns_ && nss_[cur_ns_].sym == S_ranges;
         if ((!e || e->kind != EntryKind::Template) && (ranges_q || in_ranges)) {
             u32 mapped = interner().intern("__ranges_" + String(interner().name(toks_[k].sym)));
             if (pending(mapped)) declare_pending(mapped);
@@ -3329,7 +3329,7 @@ Vec<TArg> Parser::parse_template_arg_list(TemplateDef* td_in, const Vec<Template
                 Type* pk = ell ? find_pack(t) : nullptr;
                 tree_lossy_ |= ell && pk != t;
                 if (ell && !pk && t && (t->kind != TypeKind::Dep || t->tmpl))
-                    if (Type* epk = pattern_pack(from, toks_[pos_ - 1].kind == Tok::Ellipsis ? pos_ - 1 : pos_, true);
+                    if (Type* epk = pattern_pack(from, toks_[pos_ - 1].kind == Tok::Ellipsis ? pos_ - 1 : pos_);
                         epk && epk->count >= 0) {
                         Type* stand = dep_type();
                         stand->base = pk = epk;
@@ -4024,7 +4024,7 @@ Type* Parser::ctad_aggregate(TemplateDef* td, Vec<Expr*>& args_in, const CtadFix
         Tok lead = toks_[f].kind;
         if (lead == Tok::KwUsing || lead == Tok::KwTypedef || lead == Tok::KwStatic || lead == Tok::KwTemplate
             || lead == Tok::KwEnum || lead == Tok::KwStruct || lead == Tok::KwClass || lead == Tok::KwConstexpr
-            || (lead == Tok::Ident && (interner().name(toks_[f].sym) == "friend" || interner().name(toks_[f].sym) == "static_assert")))
+            || (lead == Tok::Ident && (toks_[f].sym == S_friend || toks_[f].sym == S_static_assert)))
             continue;
         if (priv) return nullptr;
         auto ptr_op = [](Tok t) { return t == Tok::Star || t == Tok::Amp || t == Tok::AmpAmp; };
@@ -4280,7 +4280,7 @@ Var* Parser::nttp_address_or_float_global(TemplateDef* td, usize i, Expr* e, usi
             if (t == Tok::KwConst && decl != '&') cst = true;
         }
         bool paren = arg_at && toks_[arg_at].kind == Tok::LParen;
-        if (!decl && arg_at && toks_[tp].kind == Tok::Ident && interner().name(toks_[tp].sym) == "decltype"
+        if (!decl && arg_at && toks_[tp].kind == Tok::Ident && toks_[tp].sym == S_decltype
             && toks_[tp + 1].kind == Tok::LParen && toks_[tp + 2].kind == Tok::KwAuto
             && (paren ? e->is_lvalue() || (e->kind == ExprKind::Int && e->var && e->var->global)
                       : e->is_lvalue() && e->kind != ExprKind::Var)) {
@@ -4891,6 +4891,7 @@ Type* Parser::instantiate_class(TemplateDef* td, Vec<TArg> args) {
                 v->copy_in = true;
                 v->count = a.value;
                 v->vph = a.vph;
+                v->base = a.vty;
                 v->nt_obj = a.obj, v->nt_fn = a.fn, v->nt_ref = a.ref_param;
                 t->params.push_back(v);
             }
@@ -10533,14 +10534,16 @@ bool Parser::match_partial(TemplateDef* td, TemplateDef* ps, const Vec<TArg>& ar
     };
     const Vec<TArg>& pat = *partial_pattern(td, ps, args.size());
     if (pat.size() != args.size()) return false;
-    bool other_class = false;
+    bool other_args = false;
+    auto plain = [](const TArg& x) { return !x.ty && !x.tt && !x.obj && !x.fn && !x.vph; };
     for (usize i = 0; i < pat.size(); ++i) {
         Type *p = pat[i].ty, *a = args[i].ty;
-        other_class |= p && a && p->kind == TypeKind::Dep && p->tmpl && p->tmpl->ttp_index < 0 && !p->tmpl->runtime
+        other_args |= p && a && p->kind == TypeKind::Dep && p->tmpl && p->tmpl->ttp_index < 0 && !p->tmpl->runtime
             && !p->mem_of && !p->ntv && a->kind == TypeKind::Struct && a->sd && !a->is_string() && !a->is_vector()
             && a->sd->tmpl != p->tmpl && (a->sd->spec_of ? a->sd->spec_of : a->sd->tmpl) != p->tmpl;
+        other_args |= ps->params.empty() && plain(pat[i]) && plain(args[i]) && pat[i].value != args[i].value;
     }
-    if (other_class && !verify_memos()) return false;
+    if (other_args && !verify_memos()) return false;
     Deduction d(*this, ps->params.size());
     deduce_tables(ps);
     d.value_packs = &ps->value_packs, d.value_type_of = &ps->value_type_of;
@@ -10644,6 +10647,7 @@ bool Parser::match_partial(TemplateDef* td, TemplateDef* ps, const Vec<TArg>& ar
         split_pos_ = SIZE_MAX;
         push_floor_scope();
         cur_ns_ = ps->ns;
+        cur_class_ = ps->owner && ps->owner->is_struct() ? ps->owner : nullptr, body_class_ = nullptr;
         if (ps->owner && ps->owner->is_struct()) partial_owner_scope(ps);
         bind_params(ps->params, out);
         pos_ = ps->args_pos;
@@ -10669,7 +10673,7 @@ bool Parser::match_partial(TemplateDef* td, TemplateDef* ps, const Vec<TArg>& ar
         pop_scope();
         restore(s3);
     }
-    if (ok && other_class) fatal(peek().loc(), "internal: match_partial's template-id filter rejected a match");
+    if (ok && other_args) fatal(peek().loc(), "internal: match_partial's pre-filter rejected a match");
     result = std::move(out);
     return ok;
 }

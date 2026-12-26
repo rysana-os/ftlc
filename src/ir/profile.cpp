@@ -5,9 +5,6 @@
 #include "ir/passes.h"
 #include "support/hash.h"
 
-#include <fcntl.h>
-#include <unistd.h>
-
 namespace Ftl::IR {
 
 namespace {

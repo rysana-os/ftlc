@@ -45,7 +45,7 @@ inline int order(std::string_view x, std::string_view y) {
 }
 
 inline int compare(std::string_view a, std::string_view b) {
-    a = a.substr(0, std::min(a.find('+'), a.size())), b = b.substr(0, std::min(b.find('+'), b.size()));
+    a = a.substr(0, a.find('+')), b = b.substr(0, b.find('+'));
     std::size_t da = std::min(a.find('-'), a.size()), db = std::min(b.find('-'), b.size());
     std::string_view ca = a.substr(0, da), cb = b.substr(0, db);
     for (int i = 0; i < 3; ++i)

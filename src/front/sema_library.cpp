@@ -769,6 +769,8 @@ bool Parser::std_modifier(StringView name) {
 }
 
 Expr* Parser::string_method(Expr* s0, StringView name, Vec<Expr*>& args, SrcLoc loc) {
+    if (name == "operator=" && args.size() == 1)
+        return assign_expr(s0, args[0]->ty->kind == TypeKind::Ref ? deref(args[0], loc) : args[0], loc);
     check_const_modifier(s0, name, loc);
     bool search = name.find("find") != StringView::npos || name.ends_with("with") || name == "contains";
     for (Expr*& a : args)
@@ -1889,6 +1891,8 @@ static bool writes_in(const Expr* e, int d = 0) {
 }
 
 Expr* Parser::vector_method(Expr* v, StringView name, Vec<Expr*>& args, SrcLoc loc) {
+    if (name == "operator=" && args.size() == 1)
+        return assign_expr(v, args[0]->ty->kind == TypeKind::Ref ? deref(args[0], loc) : args[0], loc);
     if (cxx() && fn_ && !unevaluated() && v->is_lvalue() && writes_in(v) && name != "emplace_back") {
         Var* p = new_temp(obj_const(v) ? pointee_const_ptr(v->ty) : ptr(v->ty), loc);
         Expr* pre = assign(var_ref(p, loc), addr_of(v));
@@ -2857,12 +2861,12 @@ Expr* Parser::scanf_call(Vec<Expr*>& args, SrcLoc loc) {
         }
         Var* t = new_temp(a->ty, loc);
         Expr* set = assign(var_ref(t, loc), a);
-        seq = seq ? comma(seq, set) : set;
+        seq = comma(seq, set);
         args[k] = var_ref(t, loc);
     }
     Var* lock = new_temp(long_type, loc);
     Expr* begin = assign(var_ref(lock, loc), rt_call(HookId::rt_scan_begin, {}, loc));
-    seq = seq ? comma(seq, begin) : begin;
+    seq = comma(seq, begin);
     usize argi = 1;
     for (usize i = 0; i < fmt.size();) {
         char ch = fmt[i];
@@ -2921,7 +2925,7 @@ Expr* Parser::lib_functional_cast(Type* ty, SrcLoc loc) {
                          var_ref(tmp, loc));
         Expr* init = vector_init(tmp, args, list, loc);
         temp_dtor(tmp);
-        return init ? comma(init, var_ref(tmp, loc)) : var_ref(tmp, loc);
+        return comma(init, var_ref(tmp, loc));
     }
     Var* tmp = owned_temp(string_type, loc);
     if (is(Tok::LBrace) && peek(1).kind == Tok::RBrace) {
@@ -3578,7 +3582,7 @@ Expr* Parser::invoke_expand(Vec<Expr*>& a, SrcLoc loc) {
         if (obj->ty->is_class() && obj->ty->sd->tmpl && obj->ty->sd->tmpl->runtime
             && interner().name(obj->ty->sd->tmpl->name) == "reference_wrapper") {
             Vec<Expr*> none;
-            obj = method_call(obj, interner().intern("get"), none, loc);
+            obj = method_call(obj, S_get, none, loc);
         }
         if (obj->ty->is_class() && mc->is_class() && obj->ty->sd != mc->sd
             && !is_base_of(mc, obj->ty, nullptr)) {
@@ -3798,8 +3802,8 @@ Expr* Parser::reflect_builtin(StringView name, SrcLoc loc) {
     if (sd) complete_lazy(t);
     if (name == "__builtin_ftl_type_name") {
         String n = Types::display(t);
-        n = n.substr(0, n.find('<'));
-        return str_literal(n.substr(n.rfind(':') == String::npos ? 0 : n.rfind(':') + 1), loc);
+        if (usize lt = n.find('<'); lt != String::npos) n.resize(lt);
+        return str_literal(n.substr(n.rfind(':') + 1), loc);
     }
     if (name == "__builtin_ftl_bases") return int_lit(sd ? i64(sd->bases.size()) : -1, int_type, loc);
     if (name == "__builtin_ftl_base") {

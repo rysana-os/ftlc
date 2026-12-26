@@ -3,7 +3,6 @@
 
 #pragma once
 #include <bit>
-#include <iterator>
 
 #include "support/common.h"
 #include "arch/x64/isa_bits.h"

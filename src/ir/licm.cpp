@@ -3,8 +3,6 @@
 
 #include "ir/passes.h"
 
-#include <cstring>
-
 #include "ir/alias.h"
 #include "ir/cfg.h"
 #include "ir/util.h"

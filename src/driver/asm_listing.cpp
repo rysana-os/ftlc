@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Rysana, Inc.
 
 #pragma once
-#include <fcntl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -81,7 +80,7 @@ struct AsmListing {
             : WEXITSTATUS(ws) == 127          ? "not found"
             : WEXITSTATUS(ws)                 ? "exit status " + std::to_string(WEXITSTATUS(ws))
                                               : "";
-        if (why.empty()) out += Run::read_whole_fd(fd);
+        if (why.empty()) out = Run::read_whole_fd(fd);
         close(fd);
         return why;
     }
@@ -191,7 +190,7 @@ struct AsmListing {
         sort(objects, [](const Object& x, const Object& y) { return x.addr < y.addr; });
         Ftl::read_regular_file(exe, image);
         for (usize k = 0; k < funcs.size(); ++k) scan_jump_tables(exe, funcs[k]);
-        StringSet listed;
+        UnorderedSet<StringView> listed;
         for (Listed& f : funcs) {
             listed.insert(f.name);
             while (!f.insns.empty() && f.insns.back().text.starts_with("nop")) f.insns.pop_back();
@@ -199,7 +198,7 @@ struct AsmListing {
         for (const Listed& f : funcs)
             for (const Insn& in : f.insns) {
                 u64 off = 0, target = 0;
-                if (branch_target(in.text, target) && listed.contains(String(fn_at(target, &off))) && off != 0)
+                if (branch_target(in.text, target) && listed.contains(fn_at(target, &off)) && off != 0)
                     labels[target] = 0;
             }
         for (auto& [at, targets] : tables) {
@@ -319,10 +318,10 @@ struct AsmListing {
         u64 target = 0;
         if (branch_target(text, target)) {
             auto it = labels.find(target);
-            u64 off = 0;
-            String fn(fn_at(target, &off));
             if (r == "jmpq" || r == "callq") r.pop_back();
             if (it != labels.end()) return r + "\t.L" + std::to_string(it->second);
+            u64 off = 0;
+            String fn(fn_at(target, &off));
             return r + "\t" + (fn.empty() ? String(ops.substr(0, ops.find(' '))) : sym_text(fn, off));
         }
         String strs;

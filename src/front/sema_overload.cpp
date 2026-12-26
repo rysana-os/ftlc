@@ -326,8 +326,7 @@ Expr* Parser::upcast(Expr* p, Type* to_base, bool glvalue) {
     while (q->kind == ExprKind::Cast || q->kind == ExprKind::Add || q->kind == ExprKind::Comma)
         q = q->kind == ExprKind::Comma ? q->b : q->a;
     bool nonnull = glvalue || q->kind == ExprKind::AddrOf
-        || (q->kind == ExprKind::Var && q->var && q->var->name == S_this)
-        || (q->kind == ExprKind::Var && q->var && this_var_ && q->var == this_var_);
+        || (q->kind == ExprKind::Var && q->var && (q->var->name == S_this || q->var == this_var_));
     SrcLoc loc = p->loc;
     auto guarded = [&](Var* t, Expr* r) {
         Expr* set = assign(var_ref(t, loc), p);
@@ -2966,7 +2965,7 @@ Expr* Parser::call_func(Func* f, Vec<Expr*> args, SrcLoc loc, bool obj_first) {
     if (!cxx()) {
         if (c_before_c23 && f->ty->noproto && ps.empty() && !args.empty() && f->body && !f->cls) {
             Expr* side = nullptr;
-            for (Expr* a : args) side = side ? comma(side, cast(a, void_type)) : cast(a, void_type);
+            for (Expr* a : args) side = comma(side, cast(a, void_type));
             Vec<Expr*> none;
             return comma(side, call_func_args(f, none, sret, loc));
         }
@@ -3048,7 +3047,7 @@ Vec<Expr*> Parser::noproto_fit(Func* callee, const Vec<Type*>& ps, const Vec<Exp
             fit.push_back(a);
             continue;
         }
-        if (a && !fits) side = side ? comma(side, cast(a, void_type)) : cast(a, void_type);
+        if (a && !fits) side = comma(side, cast(a, void_type));
         if (i >= ps.size()) continue;
         if (fits) {
             fit.push_back(a);
@@ -3473,7 +3472,7 @@ void Parser::adl_cands(u32 sym, Vec<Expr*>& args, const Entry* seen, Vec<TArg>* 
         if (!work[i]->sd || work[i]->sd->member_templates.empty()) continue;
         for (TemplateDef* td : member_templates_named(work[i]->sd, sym)) {
             if (!friend_tmpls_.contains(td)
-                && !(toks_[td->pos].kind == Tok::Ident && interner().name(toks_[td->pos].sym) == "friend"))
+                && !(toks_[td->pos].kind == Tok::Ident && toks_[td->pos].sym == S_friend))
                 continue;
             if (ruled_out(td, args)) continue;
             Vec<TArg> bound = explicit_args ? *explicit_args : Vec<TArg>{};

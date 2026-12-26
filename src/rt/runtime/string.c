@@ -265,11 +265,9 @@ void __ftl_str_shrink(struct __ftl_string* s) {
     s->cap = __ftl_str_usable_for(q, n + 1) | (long)0x8000000000000000UL;
     return;
   }
-  char b[24];
-  memcpy(b, p, (unsigned long)n);
-  free(p);
   __ftl_sinit(s);
-  memcpy((char*)s, b, (unsigned long)n);
+  memcpy((char*)s, p, (unsigned long)n);
+  free(p);
   __ftl_ssetlen(s, n);
 }
 const char* __ftl_str_cstr(struct __ftl_string* s) { return __ftl_sdata(s); }

@@ -320,7 +320,7 @@ Expr* Parser::co_await_expr(SrcLoc loc, bool yield) {
             set = assign(var_ref(r, loc), e);
         }
         declare(hid, EntryKind::Var, r, 0, loc);
-        init = init ? comma(init, set) : set;
+        init = comma(init, set);
         return String(interner().name(hid));
     };
     bool rv = is_rvalue(a);
@@ -346,8 +346,7 @@ Expr* Parser::co_await_expr(SrcLoc loc, bool yield) {
     }
     lex_at("(__ftl_co_suspend_on(__ftl_h, __ftl_pr, " + id + "), " + id + ".await_resume())", proto, tk);
     Expr* c = parse_synthetic(tk, false);
-    Expr* last = c;
-    while (last->kind == ExprKind::Comma) last = last->b;
+    Expr* last = comma_last(c);
     if (last->kind == ExprKind::Var && last->var->prvalue && last->ty->is_class())
         while (c->kind == ExprKind::Comma) init = comma(init, c->a), c = c->b;
     return comma(init, c);

@@ -239,12 +239,13 @@ char* tmpnam(char* buf) {
 char* tempnam(const char* dir, const char* pfx) {
   const char* t = getenv("TMPDIR");
   const char* d = t && *t && access(t, 3) == 0 ? t : dir && *dir && access(dir, 3) == 0 ? dir : "/tmp";
+  unsigned long size = strlen(d) + 16;
   for (int tries = 0; tries < 100; tries++) {
     unsigned r;
     getrandom(&r, sizeof r, 0);
-    char* s = (char*)malloc(strlen(d) + 16);
+    char* s = (char*)malloc(size);
     if (!s) return 0;
-    snprintf(s, strlen(d) + 16, "%s/%.5s%06x", d, pfx ? pfx : "file", r & 0xffffff);
+    snprintf(s, size, "%s/%.5s%06x", d, pfx ? pfx : "file", r & 0xffffff);
     if (access(s, 0) != 0) return s;
     free(s);
   }

@@ -1340,7 +1340,7 @@ Expr* Parser::convert_arg(Expr* e, Type* to) {
             Expr* init = e->args().empty() ? nullptr
                 : e->args().size() == 1    ? assign(var_ref(t, e->loc), e->args()[0])
                                            : string_ctor2(var_ref(t, e->loc), e->args()[0], e->args()[1], e->loc);
-            e = init ? comma(init, var_ref(t, e->loc)) : var_ref(t, e->loc);
+            e = comma(init, var_ref(t, e->loc));
         } else if (cxx() && e->args().size() <= 1) {
             Type* t = unref(to);
             if (Expr* x = t->is_scalar() && !e->args().empty() ? e->args()[0] : nullptr)

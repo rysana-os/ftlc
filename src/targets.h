@@ -102,6 +102,12 @@ constexpr T per_arch(T x64, T a64, T wasm) {
 inline constexpr bool target_os_linux = os_info.name == "linux", target_os_macos = os_info.name == "macos",
                       target_os_windows = os_info.name == "windows";
 inline constexpr bool target_os_unix = target_os_linux || target_os_macos || target_os_windows;
+inline constexpr bool host_is_experimental = !(target_is_x64 && target_os_linux);
+inline constexpr const char* experimental_host_name = !host_is_experimental ? ""
+                                                      : target_os_macos     ? "macOS (Apple silicon)"
+                                                      : target_os_windows   ? "Windows x64"
+                                                      : target_os_linux     ? "arm64 Linux"
+                                                                            : "WebAssembly";
 #if defined(__APPLE__)
 inline constexpr bool target_runs_here = target_os_macos;
 #elif defined(__ftl_windows__)

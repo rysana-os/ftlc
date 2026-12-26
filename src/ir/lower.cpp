@@ -2420,6 +2420,11 @@ class Lowerer {
         return t->is_struct() && t->sd && !t->sd->statics.empty();
     }
     Inst* var_slot(Var* v) {
+#ifdef FTL_CHECKED
+        if (usize(v->id) >= slots_.size() || src_->locals[usize(v->id)] != v) [[unlikely]]
+            fatal(src_->def_loc.line ? src_->def_loc : src_->loc, "internal: '{}' is not a local of '{}'",
+                  String(interner().name(v->name)), String(interner().name(src_->name)));
+#endif
         Var* a = v;
         while (a->alias) a = a->alias;
         if (a->at_ptr) return load(a->at_ptr->ty, slots_[a->at_ptr->id]);

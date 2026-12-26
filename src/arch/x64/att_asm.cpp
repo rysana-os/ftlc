@@ -1085,6 +1085,10 @@ struct Assembler {
                 byte(0xB8 | (dst.reg & 7));
                 if (imm_op) sym_fixup(*imm_op, 'q', 8), imm_op = nullptr;
                 imm(src.sym.empty() ? src.imm : 0, 8);
+            } else if (src.kind == 'i' && dst.kind == 'r' && size == 4) {
+                if (dst.reg >= 8) byte(0x41);
+                byte(0xB8 | (dst.reg & 7));
+                imm_sized(src.imm, size);
             } else if (src.kind == 'i') {
                 legacy(size, 0, op1(0xC7), nullptr, 0, dst);
                 imm_sized(src.imm, size);

@@ -419,6 +419,7 @@ long __ftl_class_size(long c) {
   return (4 + (k & 3) + 1) << (10 + k / 4 - 2);
 }
 __thread char* __ftl_big_cache[2];
+#define __FTL_BIG_KEEP (8388608L - 16)
 long __ftl_big_size(char* b) { return b ? __FTL_SIZE(*(long*)(b - 16)) : 0; }
 __attribute__((noinline)) void* __ftl_malloc_slow(unsigned long n) {
   if (__FTL_HARD && !__ftl_heap_key) __ftl_heap_key_init();
@@ -564,9 +565,8 @@ void __ftl_free_slow(char* c, long w) {
     if (sz <= 67108864) {
       int k = __ftl_big_size(__ftl_big_cache[0]) <= __ftl_big_size(__ftl_big_cache[1]) ? 0 : 1;
       char* e = __ftl_big_cache[k];
-      if (__ftl_big_size(e) < sz) {
-        if (sz > 8388608)
-          __builtin_syscall(__FTL_NR_madvise, (long)(c + 8388608 - 16), sz + 16 - 8388608, 4);
+      if (__ftl_big_size(e) < sz &&
+          (sz <= __FTL_BIG_KEEP || !__builtin_syscall(__FTL_NR_madvise, (long)(c + __FTL_BIG_KEEP), sz - __FTL_BIG_KEEP, 4))) {
         __ftl_big_cache[k] = c;
         if (!e) return;
         c = e;
@@ -651,7 +651,7 @@ char* __ftl_alloc(long n) {
   }
   char* p = (char*)__ftl_malloc_slow((unsigned long)n);
   if (!p) __ftl_out_of_memory();
-  if (!__ftl_last_block_zeroed) memset(p, 0, (unsigned long)n);
+  if (!__ftl_last_block_zeroed) memset(p, 0, (unsigned long)(n < __FTL_BIG_KEEP ? n : __FTL_BIG_KEEP));
   return p;
 }
 char* __ftl_alloc_raw(long n) {
@@ -724,7 +724,7 @@ void* calloc(unsigned long n, unsigned long m) {
   if (t <= 1024 && __ftl_free_lists[(t + 15) >> 4]) return __ftl_alloc((long)t);
   char* p = (char*)__ftl_malloc_slow(t);
   if (!p) { errno = 12; return 0; }
-  if (!__ftl_last_block_zeroed) memset(p, 0, t);
+  if (!__ftl_last_block_zeroed) memset(p, 0, t < __FTL_BIG_KEEP ? t : __FTL_BIG_KEEP);
   return p;
 }
 _Alignas(16) char __ftl_exc_spare[4][512];

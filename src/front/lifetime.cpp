@@ -405,7 +405,7 @@ static bool own_copy_ops(const StructDef* sd, int depth = 0) {
     if (sd->sm.declared || depth > 8) return true;
     for (const Func* m : sd->methods) {
         if (m->is_static || m->ty->params.size() != 2u) continue;
-        if (!m->is_ctor && !(m->method && interner().name(m->method) == "operator=")) continue;
+        if (!m->is_ctor && m->method != S_assign) continue;
         const Type* p = m->ty->params[1];
         if (p->kind == TypeKind::Ref) p = p->base;
         if (p->is_struct() && p->sd == sd) return true;

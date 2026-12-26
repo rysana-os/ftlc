@@ -43,4 +43,6 @@ mkdir -p build/$target
 build/cross-$target $flags $defines -fsigned-char -Isrc -I$gen src/unity.cpp -o build/$target/ftlc   # runs there
 ```
 
-`-fsigned-char` is needed for a compiler that runs on arm64 Linux.
+`-fsigned-char` is needed for a compiler that runs on arm64 Linux: `build/a64-linux/ftlc` is `ftlc-a64-linux` of
+`checksums.txt`. With `target=a64-macos` (`-DFTL_ARCH_A64 -DFTL_OS_MACOS`, no `-fsigned-char`),
+`build/a64-macos/ftlc` is `ftlc-a64-macos` of `checksums.txt`.

@@ -115,7 +115,9 @@ constexpr usize former_names = 1;
 constexpr Pair<StringView, StringView> pragma_aliases[] = {
     {"unused-but-set-variable", "unused-variable"}, {"unused-but-set-parameter", "unused-parameter"},
     {"deprecated", "deprecated-declarations"}, {"dangling-reference", "dangling"}, {"dangling-pointer", "dangling"},
-    {"unused-member-function", "unused-function"}};
+    {"unused-member-function", "unused-function"}, {"tautological-compare", "redundant-expr"},
+    {"logical-op", "redundant-expr"}, {"reorder-ctor", "reorder"},
+    {"delete-non-abstract-non-virtual-dtor", "delete-non-virtual-dtor"}};
 StringView warn_alias(StringView name, bool pragma = false) {
     for (auto [a, ftlc] : warn_aliases)
         if (name == a) return ftlc;

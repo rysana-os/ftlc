@@ -726,6 +726,10 @@ void report_worker_fatal() {
     std::fprintf(stderr,
                  "ftlc: internal compiler error: %.*s\nThis is a bug in FTLC. Report it: https://rysana.com/ftlc/issues\n",
                  int(what.size()), what.data());
+    if constexpr (host_is_experimental)
+        std::fprintf(stderr, "experimental: FTLC on %s is not yet tested like x86-64 Linux; "
+                             "see https://rysana.com/ftlc\n",
+                     experimental_host_name);
     std::fflush(nullptr);
     _exit(4);
 }

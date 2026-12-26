@@ -36,6 +36,7 @@ struct Deduction {
         Type* t;
         const TArg* v = nullptr;
         Type* decl = nullptr;
+        bool by_auto = false;
     };
     using Els = SmallVec<El, 8>;
     TemplateDef* decl_of = nullptr;
@@ -86,7 +87,7 @@ struct Deduction {
     }
     static TArg elem_targ(const Type* t) {
         TArg a{nullptr, t->count, t->nt_obj};
-        a.vph = t->vph, a.vty = t->base, a.fn = t->nt_fn, a.ref_param = t->nt_ref;
+        a.tt = t->tmpl, a.vph = t->vph, a.vty = t->base, a.fn = t->nt_fn, a.ref_param = t->nt_ref;
         return a;
     }
     static Type* expansion(Type* t) {
@@ -197,7 +198,9 @@ struct Deduction {
     bool value(const Type* p, El a) {
         TArg v = a.v ? *a.v : elem_targ(a.t);
         if (p->vph == 2) return nondeduced = !(ordering && v.vph == 1);
-        if (p->vph != 1) return ps.same_value_targ(elem_targ(p), v);
+        if (p->vph != 1)
+            return ps.same_value_targ(elem_targ(p), v)
+                && (!a.by_auto || !a.decl || Parser::same_type(p->base ? p->base : int_type, a.decl));
         if (!is_value_param(p->count)) return false;
         usize i = value_param_index(p->count);
         if (!decl_fits(i, a)) return false;
@@ -409,7 +412,8 @@ struct Deduction {
                 Type* pd = q && !q->is_type && !q->is_template ? ps.nttp_declared_int(t, q) : nullptr;
                 for (Type* e : b.ty->params) {
                     bool plain = e->ntv && !e->nt_obj && !e->nt_fn && !e->vph;
-                    al.push_back({e, nullptr, !plain ? nullptr : pd ? pd : autop ? (e->base ? e->base : int_type) : nullptr});
+                    al.push_back({e, nullptr, !plain ? nullptr : pd ? pd : autop ? (e->base ? e->base : int_type) : nullptr,
+                                  autop && p->tmpl->ttp_index < 0});
                 }
             } else if (b.ty) {
                 al.push_back({b.ty});
@@ -422,7 +426,7 @@ struct Deduction {
                     v = &own.back();
                 }
                 Type* decl = !plain ? nullptr : autop ? v->vty : q && !q->is_pack ? ps.nttp_declared_int(t, q) : nullptr;
-                al.push_back({ps.pack_elem(b), b.tt ? nullptr : v, decl});
+                al.push_back({ps.pack_elem(b), b.tt ? nullptr : v, decl, autop && p->tmpl->ttp_index < 0});
             }
         }
         return true;
@@ -856,7 +860,7 @@ Type* Parser::ctad_deduce_alias(Type* ph, Vec<Expr*>& args, SrcLoc loc, bool par
     for (usize i = 0; !pack && i < ph->base->params.size() && i < ph->tmpl->params.size(); ++i) {
         Type* p = ph->base->params[i];
         if (p->kind == TypeKind::Void ? !p->vph && !ph->tmpl->params[i].is_type : !is_dependent(p))
-            fixed.push_back({i, p->kind == TypeKind::Void ? TArg{nullptr, p->count} : TArg{p, 0}});
+            fixed.push_back({i, p->kind == TypeKind::Void ? Deduction::elem_targ(p) : TArg{p, 0}});
         else if (p->kind != TypeKind::Void && p->kind != TypeKind::TParam && (p = ctad_subst(p, at)))
             fixed.push_back({i, TArg{p, 0}});
     }
@@ -892,7 +896,7 @@ Type* Parser::ctad_subst(Type* t, const Vec<TArg>& a) {
     bool dep = false;
     for (Type*& p : c->params) {
         if (p->kind == TypeKind::Void ? p->vph != 0 : !(p = ctad_subst(p, a))) return nullptr;
-        xs.push_back(p->kind == TypeKind::Void ? TArg{nullptr, p->count} : TArg{p, 0});
+        xs.push_back(p->kind == TypeKind::Void ? Deduction::elem_targ(p) : TArg{p, 0});
         dep |= is_dependent(p);
     }
     return dep ? c : instantiate_class(t->tmpl, xs);

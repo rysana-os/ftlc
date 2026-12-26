@@ -373,7 +373,12 @@ Expr* Parser::var_template_ref(TemplateDef* td, SrcLoc loc) {
         Var*& g = var_tmpl_objects_[tkey("arr:")];
         if (!g) {
             if (toks_[pos_ - 1].kind == Tok::LBrace) pos_ -= 1;
-            Expr* list = no_init ? mk(ExprKind::InitList, void_type, loc) : initializer();
+            Expr* list = nullptr;
+            {
+                bool at_startup = cxx() && vt->elem()->is_class() && !declared_constexpr && !vds.is_constexpr;
+                Override in_init(fn_, at_startup ? global_init_func() : fn_);
+                list = no_init ? mk(ExprKind::InitList, void_type, loc) : initializer();
+            }
             vt = complete_array(vt, list);
             g = new_object(vt);
             bool dyn = false;
@@ -402,7 +407,7 @@ parse_init:
             Var* tmp = owned_temp(vt, loc);
             Vec<Expr*> none;
             Expr* vi = vector_init(tmp, none, list, loc);
-            init = vi ? comma(vi, var_ref(tmp, loc)) : var_ref(tmp, loc);
+            init = comma(vi, var_ref(tmp, loc));
         } else if (vt->is_class()) {
             Var* tmp = prvalue_temp(vt, loc);
             init = comma(list_init(vt, var_ref(tmp, loc), list, loc), var_ref(tmp, loc));
@@ -1942,8 +1947,8 @@ Type* Parser::class_body(Type* st, u32 name) {
                 } else if (e->kind == EntryKind::Var) {
                     Var* v = static_cast<Var*>(e->p);
                     if (auto it = constexpr_image_of_.find(v); it != constexpr_image_of_.end()) v = it->second;
-                    else if (v->global || sym == S_this) continue;
-                    else v->outer_auto = true;
+                    else if ((v->global && !interner().name(v->name).starts_with("__nttp")) || sym == S_this) continue;
+                    else if (!v->global) v->outer_auto = true;
                     sd->local_names.push_back({sym, u8(EntryKind::Var), v, 0});
                 }
             }
@@ -9100,7 +9105,7 @@ Expr* Parser::variant_visit(Expr* f, Expr* v, SrcLoc loc) {
     bool is_void = rt->kind == TypeKind::Void;
     const Type* ref0 = nullptr;
     auto ref_call = [&](Expr* c) {
-        while (c->kind == ExprKind::Comma) c = c->b;
+        c = comma_last(c);
         if (!(c->kind == ExprKind::Deref && c->a->kind == ExprKind::Call && c->a->fn
               && c->a->fn->ty->base->kind == TypeKind::Ref && same_type(c->ty, rt)))
             return false;

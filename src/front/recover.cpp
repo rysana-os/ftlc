@@ -44,10 +44,10 @@ usize Parser::skip_erroneous(usize from, bool top) const {
             --braces;
             const Token& before = toks_[first_brace > 0 ? first_brace - 1 : 0];
             bool init = first_brace > from && toks_[i + 1].kind != Tok::Semi
-                && ((before.kind == Tok::Ident && interner().name(before.sym) != "try") || before.kind == Tok::Gt);
+                && ((before.kind == Tok::Ident && before.sym != S_try) || before.kind == Tok::Gt);
             if (open.empty() && !need_semi && !assign && !init) {
                 const Token& n = toks_[i + 1];
-                if (n.kind == Tok::KwElse || (n.kind == Tok::Ident && interner().name(n.sym) == "catch")) continue;
+                if (n.kind == Tok::KwElse || (n.kind == Tok::Ident && n.sym == S_catch)) continue;
                 if (n.kind == Tok::KwWhile && toks_[from].kind == Tok::KwDo) continue;
                 return n.kind == Tok::Semi ? i + 2 : i + 1;
             }

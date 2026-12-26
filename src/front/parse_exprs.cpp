@@ -19,7 +19,7 @@ Expr* Parser::expression() {
             Expr* l = e;
             Expr* pre = effect_free(e) || effect_free(r) ? nullptr : lvalue_first(l, r->loc);
             if (Expr* u = user_operator("operator,", {l, r}, r->loc)) {
-                e = pre ? comma(pre, u) : u;
+                e = comma(pre, u);
                 continue;
             }
         }
@@ -2119,7 +2119,7 @@ Expr* Parser::finish_alloc_call(Vec<Expr*> args, const AllocCallSyntax& syntax) 
         if (const Entry* he = ok ? lookup(sym_handled) : nullptr; he && he->kind == EntryKind::Func) {
             Expr* r = call(static_cast<Func*>(he->p), {cast(rvalue(args[0]), ulong_type),
                            align ? align : int_lit(0, ulong_type, loc), int_lit(nothrow, bool_type, loc)}, loc);
-            return side_nt ? comma(side_nt, r) : r;
+            return comma(side_nt, r);
         }
     }
     if (is_new && args.size() == 2 && args[1]->ty->is_enum && args[1]->ty->size == 8
@@ -2145,7 +2145,7 @@ Expr* Parser::finish_alloc_call(Vec<Expr*> args, const AllocCallSyntax& syntax) 
         : is_new
         ? cast(rt_call(HookId::rt_alloc, {cast(rvalue(args[0]), long_type)}, loc), ptr(void_type))
         : cast(rt_call("free", {cast(rvalue(args[0]), ptr(void_type))}, loc), void_type);
-    return side ? comma(side, r) : r;
+    return comma(side, r);
 }
 
 Expr* Parser::array_prvalue(Type* ty, Expr* list, SrcLoc loc) {
@@ -2326,6 +2326,9 @@ Expr* Parser::postfix_full(Expr* e) {
                     q = instantiate_class(td, targs);
                 } else if (!q && !global_q) {
                     q = named_base(e->ty, name);
+                    if (Type* lb = q ? nullptr : lib_base_type(e->ty);
+                        lb && interner().name(name) == (lb->is_vector() ? "vector" : "basic_string"))
+                        q = lb;
                 }
                 if (global_q && (!q || (q->is_class() && q->sd != e->ty->sd && !is_base_of(q, e->ty, nullptr))))
                     fatal(loc, "'{}' is not a base of '{}'", String(interner().name(name)),
@@ -3876,13 +3879,16 @@ Expr* Parser::var_value(Var* v, SrcLoc loc, i64 entry_value) {
     auto address_of = [&] {
         usize b = pos_ - 1;
         while (b > 0 && toks_[b - 1].kind == Tok::LParen) --b;
-        Tok ob = b > 1 ? toks_[b - 2].kind : Tok::Eof;
-        return b > 0 && toks_[b - 1].kind == Tok::Amp
-            && (b == pos_ - 1 || !((ob >= Tok::Ident && ob <= Tok::StrLit) || ob == Tok::RParen || ob == Tok::RBrack));
+        return b > 0 && b == amp_pos_ && toks_[b - 1].kind == Tok::Amp;
     };
     if (v->header_static == 2 || v->name == sym_placeholder_) [[unlikely]]
         v = var_value_rare(v, loc);
-    if (v->const_init && !address_of()) return folded_const(v, loc);
+    if (v->const_init) {
+        if (!address_of()) return folded_const(v, loc);
+        if (lambdas_.empty() && !v->global && !v->nttp && fn_ && fn_->cls && fn_->cls->is_struct()
+            && fn_->cls->sd->is_closure && !unevaluated() && !in_runtime() && !contains(fn_->locals, v)) [[unlikely]]
+            fatal(loc, "'{}' is not captured", String(interner().name(v->name)));
+    }
     if (in_contract()) [[unlikely]] return contract_var(v, loc);
     Expr* r = use_var(v, loc);
     if (entry_value == ref_nttp_const && r->kind == ExprKind::Var) r->ty = Types::qual(r->ty, r->ty->cv | Type::cv_const);
@@ -5204,7 +5210,7 @@ Expr* Parser::finish_named_cast(StringView name, Type* ty, Expr* v, SrcLoc loc) 
         Var* tmp = owned_temp(ty, loc);
         Vec<Expr*> args{v};
         Expr* init = vector_init(tmp, args, nullptr, loc);
-        return init ? comma(init, var_ref(tmp, loc)) : var_ref(tmp, loc);
+        return comma(init, var_ref(tmp, loc));
     }
     if (name == "static_cast" && cxx() && ty->kind == TypeKind::Array) {
         Expr* list = mk(ExprKind::InitList, void_type, loc);
@@ -5374,7 +5380,7 @@ Expr* Parser::finish_decay_copy(Expr* e, SrcLoc loc) {
         Var* tmp = owned_temp(ty, loc);
         Vec<Expr*> args{e};
         Expr* init = ty->is_string() ? assign(var_ref(tmp, loc), e) : vector_init(tmp, args, nullptr, loc);
-        return init ? comma(init, var_ref(tmp, loc)) : var_ref(tmp, loc);
+        return comma(init, var_ref(tmp, loc));
     }
     Var* tmp = prvalue_temp(ty, loc);
     Vec<Expr*> args{e};
