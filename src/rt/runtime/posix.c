@@ -540,6 +540,8 @@ struct ip_mreq { struct in_addr imr_multiaddr; struct in_addr imr_interface; };
 struct sockaddr_in { sa_family_t sin_family; in_port_t sin_port; struct in_addr sin_addr; unsigned char sin_zero[8]; };
 struct in6_addr { unsigned char s6_addr[16]; };
 struct ipv6_mreq { struct in6_addr ipv6mr_multiaddr; unsigned int ipv6mr_interface; };
+const struct in6_addr in6addr_any = {{0}};
+const struct in6_addr in6addr_loopback = {{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}};
 int IN6_IS_ADDR_UNSPECIFIED(const struct in6_addr* a) { static const unsigned char z[16]; return !memcmp(a, z, 16); }
 int IN6_IS_ADDR_LOOPBACK(const struct in6_addr* a) {
   static const unsigned char l[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
@@ -992,6 +994,8 @@ long sysconf(int name) {
       return __builtin_syscall(__FTL_NR_getrlimit, 7, (long)l) == 0 ? (long)l[0] : 256;
     }
     case 0: return 2097152;
+    case 69: case 70: return 1024;
+    case 173: return -1;
     case 83: case 84: {
       cpu_set_t set;
       return sched_getaffinity(0, sizeof set, &set) == 0 ? CPU_COUNT(&set) : 1;

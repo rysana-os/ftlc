@@ -485,7 +485,7 @@ template <class M> struct __ftl_lockops {
 template <class L1> void lock(L1& a) { a.lock(); }
 template <class L1, class L2, class... L> void lock(L1& a, L2& b, L&... r) {
   constexpr unsigned long n = 2 + sizeof...(L);
-  void* p[n] = {addressof(a), addressof(b), addressof(r)...};
+  void* p[n] = {std::addressof(a), std::addressof(b), std::addressof(r)...};
   void (*lk[n])(void*) = {&__ftl_lockops<L1>::__lock, &__ftl_lockops<L2>::__lock, &__ftl_lockops<L>::__lock...};
   bool (*tl[n])(void*) = {&__ftl_lockops<L1>::__try, &__ftl_lockops<L2>::__try, &__ftl_lockops<L>::__try...};
   void (*ul[n])(void*) = {&__ftl_lockops<L1>::__unlock, &__ftl_lockops<L2>::__unlock, &__ftl_lockops<L>::__unlock...};
@@ -544,14 +544,14 @@ template <class M> struct L {                                                   
   M* __m = nullptr;                                                                                                    \
   bool __own = false;                                                                                                  \
   L() noexcept {}                                                                                                      \
-  explicit L(M& m) : __m(addressof(m)), __own(true) { m.lock##S(); }                                                   \
-  L(M& m, defer_lock_t) noexcept : __m(addressof(m)) {}                                                                \
-  L(M& m, try_to_lock_t) : __m(addressof(m)) { __own = m.try_lock##S(); }                                              \
-  L(M& m, adopt_lock_t) : __m(addressof(m)), __own(true) {}                                                            \
-  template <class D> L(M& m, const D& d) requires(requires { d.count(); }) : __m(addressof(m)) {                       \
+  explicit L(M& m) : __m(std::addressof(m)), __own(true) { m.lock##S(); }                                              \
+  L(M& m, defer_lock_t) noexcept : __m(std::addressof(m)) {}                                                           \
+  L(M& m, try_to_lock_t) : __m(std::addressof(m)) { __own = m.try_lock##S(); }                                         \
+  L(M& m, adopt_lock_t) : __m(std::addressof(m)), __own(true) {}                                                       \
+  template <class D> L(M& m, const D& d) requires(requires { d.count(); }) : __m(std::addressof(m)) {                  \
     __own = m.try_lock##S##_for(d);                                                                                    \
   }                                                                                                                    \
-  template <class T> L(M& m, const T& t) requires(requires { T::clock::now(); }) : __m(addressof(m)) {                 \
+  template <class T> L(M& m, const T& t) requires(requires { T::clock::now(); }) : __m(std::addressof(m)) {            \
     __own = m.try_lock##S##_until(t);                                                                                  \
   }                                                                                                                    \
   L(const L&) = delete;                                                                                                \
@@ -1605,7 +1605,7 @@ template <class R, class... A> class packaged_task<R(A...)> {
   friend void swap(packaged_task& a, packaged_task& b) noexcept { a.swap(b); }
   future<R> get_future() { return future<R>(__ftl_fstate_future(__s)); }
   __V __call(A&... a) {
-    if constexpr (is_lvalue_reference_v<R>) return addressof(__f(static_cast<A&&>(a)...));
+    if constexpr (is_lvalue_reference_v<R>) return std::addressof(__f(static_cast<A&&>(a)...));
     else return __f(static_cast<A&&>(a)...);
   }
   void __run(bool at_exit, A&... a) {
@@ -1638,7 +1638,7 @@ template <class F, class... A> auto async(launch pol, F&& fn, A&&... a) -> futur
   s->retrieved = true;
   auto task = [s, c = __ftl_bind(static_cast<F&&>(fn), static_cast<A&&>(a)...)]() mutable {
     if constexpr (is_lvalue_reference_v<R>) {
-      auto p = [&c]() { return addressof(c()); };
+      auto p = [&c]() { return std::addressof(c()); };
       __ftl_fulfill(s, p);
     } else {
       __ftl_fulfill(s, c);

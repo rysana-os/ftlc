@@ -456,7 +456,7 @@ struct __ftl_uset_iter {
   using pointer = const K*;
   using reference = const K&;
   const K& operator*() const { return p->kv.first; }
-  const K* operator->() const { return addressof(p->kv.first); }
+  const K* operator->() const { return std::addressof(p->kv.first); }
   __ftl_uset_iter& operator++() { p = p->next; return *this; }
   __ftl_uset_iter operator++(int) { __ftl_uset_iter old = *this; p = p->next; return old; }
   bool operator==(const __ftl_uset_iter& o) const { return p == o.p; }

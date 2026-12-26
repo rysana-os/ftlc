@@ -822,7 +822,7 @@ bool form_switches(Function& f) {
     f.cfg_changed();
     switches_to_branches(f);
     for (usize k = 0; k < f.blocks.size(); ++k)
-        if (Block* b = f.blocks[k]; b->succs.size() == 2 && b->terminator() && b->terminator()->op == Op::Switch) {
+        if (Block* b = f.blocks[k]; b->succs.size() <= 3 && b->terminator() && b->terminator()->op == Op::Switch) {
             usize n = f.blocks.size();
             lower_switch(f, b, b->terminator(), 3);
             std::rotate(f.blocks.begin() + k + 1, f.blocks.begin() + n,

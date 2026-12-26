@@ -1006,9 +1006,15 @@ Expr* Parser::cast_full(Expr* e, Type* to, bool expl) {
         return assign(var_ref(t, e->loc), e);
     }
     if (to->kind == TypeKind::Ptr && to->base && to->base->kind == TypeKind::Func && !to->mem_of && !in_runtime()
-        && e->ty->kind == TypeKind::Ptr && e->ty->base && e->ty->base->kind == TypeKind::Func && !e->ty->mem_of
-        && e->ty->base != to->base && sig_key(e->ty->base) != sig_key(to->base)) [[unlikely]]
-        fp_open_.insert(sig_key(to->base));
+        && e->ty->kind == TypeKind::Ptr && e->ty->base && e->ty->base->kind == TypeKind::Func && e->ty->base != to->base)
+        [[unlikely]] {
+        if (!e->ty->mem_of) {
+            if (sig_key(e->ty->base) != sig_key(to->base)) fp_open_.insert(sig_key(to->base));
+        } else if (cxx() && !expl && !cstyle_cast_ && !mfp_overloads_.contains(e)) {
+            if (sfinae_fails()) return int_lit(0, to, e->loc);
+            fatal(e->loc, "cannot convert '{}' to '{}'", Types::display(e->ty), Types::display(to));
+        }
+    }
     if (Type* ft = e->kind == ExprKind::FuncRef && e->fn ? visible_func_type(e->fn)
             : e->ty->kind == TypeKind::Func                 ? e->ty
             : e->ty->kind == TypeKind::Ptr && e->ty->base && e->ty->base->kind == TypeKind::Func && !e->ty->mem_of
@@ -1058,8 +1064,16 @@ Expr* Parser::cast_full(Expr* e, Type* to, bool expl) {
             f && f->is_struct() && f->sd && f->sd != to->base->sd)
             open_punned_fields(f->sd, to->base->sd);
     }
-    if (!mfp_overloads_.empty() && to->kind == TypeKind::Ptr && to->base && to->base->kind == TypeKind::Func) [[unlikely]]
+    if (!mfp_overloads_.empty() && to->kind == TypeKind::Ptr && to->base && to->base->kind == TypeKind::Func) [[unlikely]] {
         e = resolve_member_fn_pointer(e, to);
+        if (!to->mem_of && cxx() && !in_runtime() && !expl && !cstyle_cast_)
+            if (auto it = mfp_overloads_.find(e); it != mfp_overloads_.end()) {
+                if (sfinae_fails()) return int_lit(0, to, e->loc);
+                u32 name = it->second.all.empty() ? it->second.name : it->second.all[0]->method;
+                fatal(e->loc, "no matches converting function '{}' to type '{}'", String(interner().name(name)),
+                      Types::display(to));
+            }
+    }
     if (w_ufield_ && to->kind == TypeKind::Ptr && e->ty->kind == TypeKind::Ptr && to->base != e->ty->base)
         [[unlikely]] uf_note_cast(e, to);
     if (to->is_struct() || e->ty->is_struct()) {
@@ -1119,7 +1133,7 @@ Expr* Parser::cast_full(Expr* e, Type* to, bool expl) {
     if (e->kind == ExprKind::FuncRef && to->kind == TypeKind::Ptr && to->base->kind == TypeKind::Func) {
         Func* f = target_overload(e, to->base);
         if (!f && template_refs_.contains(e->fn)) f = template_ref_for(e->fn, to->base, e->loc);
-        if (!f && cxx() && e->fn->next_overload) {
+        if (!f && cxx() && (e->fn->next_overload || (e->fn->cls && overload_refs_.contains(e)))) {
             if (sfinae_fails()) return int_lit(0, to, e->loc);
             fatal(e->loc, "no matches converting function '{}' to type '{}'", String(interner().name(e->fn->name)),
                   Types::display(to));

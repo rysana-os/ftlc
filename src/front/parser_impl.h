@@ -713,6 +713,7 @@ class Parser {
     bool has_matching_ne(Func* f, Expr* a, Expr* b, SrcLoc loc);
     Func* last_op_fn_ = nullptr;
     Func* deleted_op_fn_ = nullptr;
+    Func* amb_op_fns_[2] = {};
     struct IcsCand {
         Func* f;
         usize skip;
@@ -1425,6 +1426,7 @@ class Parser {
     void note_tmpl_friends();
     bool var_template_decl(TemplateDef* td);
     bool member_var_template_def(TemplateDef* td);
+    TemplateDef* extern_var_template(const TemplateDef* td) const;
     bool earlier_unit_template(const TemplateDef* td) const;
     bool base_pack_pattern(Vec<Type*>& bases);
     Expr* var_template_ref(TemplateDef* td, SrcLoc loc);
@@ -2172,6 +2174,7 @@ class Parser {
     Type* subst(Type* t, const TemplateDef* td, const Vec<TArg>& args, bool& fallback, bool* stop);
     int consteval_depth_ = 0;
     bool ce_hard_ = false;
+    bool ce_off_end_ = false;
     bool ce_strict_ = false;
     void c_constexpr_overflow_check(Expr* init);
     void c_constexpr_exact_check(Type* ty, Expr* init);
@@ -2205,6 +2208,11 @@ class Parser {
         if (ce_hard_ && !in_pattern_)
             fatal(loc, "constexpr variable '{}' must be initialized by a constant expression",
                   String(interner().name(name)));
+        constexpr_off_end(loc);
+    }
+    void constexpr_off_end(SrcLoc loc) {
+        if (ce_off_end_ && !in_pattern_ && !in_runtime())
+            warning(Warn::ConstexprOffEnd, loc, "'constexpr' call flows off the end of the function");
     }
     static constexpr i64 dependent_value = dependent_value_mark;
     Var* dependent_var_ = nullptr;
@@ -2294,6 +2302,7 @@ class Parser {
     };
     Vec<PendingVarTmpl> vtmpl_pending_;
     bool vtmpl_any_pending_ = false;
+    bool vtmpl_any_extern_ = false;
     void define_pending_var_templates();
     Vec<Var*> explicit_vtmpls_;
     u32 constexpr_images_ = 0;
@@ -4413,6 +4422,7 @@ class Parser {
     Expr* index(Expr* base, Expr* idx, SrcLoc loc);
     Expr* member(Expr* base, const Field& f) { return member(base, f, f.offset); }
     Expr* member(Expr* base, const Field& f, u32 off);
+    void union_fn_member(const Type* u, const Field& f);
     static Expr* pun(Expr* e);
     Expr* member(Expr* base, u32 offset, Type* ty);
 
@@ -4830,7 +4840,7 @@ class Parser {
     Type* ordering_named(StringView n) {
         return ordering_type(n == "strong_ordering" ? 0 : n == "weak_ordering" ? 1 : 2);
     }
-    bool is_ordering_name(const Token& t) const;
+    bool is_ordering_name(const Token& t, int q = qual_none) const;
     static bool lvalue_like(const Expr* e) { return e->is_lvalue() || (e->kind == ExprKind::Comma && e->lv_comma); }
     static bool c_literal_comma(const Expr* e) {
         return e->kind == ExprKind::Comma && e->b->kind == ExprKind::Var && e->b->var->is_temp
@@ -5453,6 +5463,8 @@ class Parser {
     Expr* scalar_list_cast(Type* ty, Expr* list, SrcLoc loc);
     void push_bit_field(StructDef* sd, Field& fl, bool is_const, bool is_vol, bool is_mutable);
     void dup_member(const StructDef* sd, u32 name, SrcLoc loc);
+    void incomplete_params(Func* f, SrcLoc loc);
+    u32 incomplete_param_decls_ = 0;
     [[gnu::noinline]] void check_scoped_from(Expr* e, Type* to);
     void check_qual_drop(Expr* e, Type* to);
     [[noreturn]] void missing_brace(SrcLoc at);

@@ -102,7 +102,7 @@ void instrument_profile(Module& m, const String& path, StringView digest) {
         if (i->op == Op::Syscall) return call(exit, i, write, "dstnp");
 }
 
-void attach_profile(Module& m, const String& path, StringView digest) {
+int attach_profile(Module& m, const String& path, StringView digest) {
     u64 n = 0;
     String d = describe(m, digest, n), file;
     read_regular_file(path, file);
@@ -110,13 +110,14 @@ void attach_profile(Module& m, const String& path, StringView digest) {
     if (const char* e = std::getenv("FTLC_PGO_DEBUG"); e && *e)
         std::fprintf(stderr, "ftlc: profile %s: %s\n", path.c_str(),
                      match ? "used" : file.empty() ? "absent" : "ignored (not this program's)");
-    if (!match) return;
+    if (!match) return file.empty() ? 1 : 2;
     const char* c = file.data() + d.size();
     for (Function* f : m.funcs) {
         if (!counted(f)) continue;
         f->profiled = true;
         for (Block* b : f->blocks) std::memcpy(&b->count, c, 8), c += 8;
     }
+    return 0;
 }
 
 }

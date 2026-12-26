@@ -304,6 +304,7 @@ static Type* anon_at(const StructDef* sd, usize i) {
 
 void Parser::fill_aggregate(Type* ty, Expr* r, Vec<Expr*>& L, usize& li, bool braced, usize start, bool paren) {
     usize cur = start;
+    bool order_warned = false;
     usize n = ty->kind != TypeKind::Array ? ty->sd->fields.size() : ty->count < 0 ? SIZE_MAX : usize(ty->count);
     if (cxx() && braced && li == 0 && !L.empty())
         for (Expr* e : L)
@@ -326,6 +327,14 @@ void Parser::fill_aggregate(Type* ty, Expr* r, Vec<Expr*>& L, usize& li, bool br
             usize slot = desig_slot(ty, e);
             if (cxx() && sfinae_ && braced && slot < cur && ty->is_struct() && !ty->sd->is_union && !in_runtime())
                 sfinae_fail_ = true;
+            else if (cxx() && braced && slot < cur && !order_warned && ty->is_struct() && !ty->sd->is_union
+                     && !in_runtime() && slot < ty->sd->fields.size() && ty->sd->fields[slot].name) {
+                order_warned = true;
+                String cls = Types::display(ty);
+                warning(Warn::ReorderInitList, e->loc,
+                        "designator order for field '{}::{}' does not match declaration order in '{}'", cls,
+                        interner().name(ty->sd->fields[slot].name), cls);
+            }
             cur = slot + 1;
             continue;
         }

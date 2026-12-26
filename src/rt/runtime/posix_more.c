@@ -380,12 +380,65 @@ typedef struct {
   unsigned long re_nsub;
   int __cflags, __pad;
 } regex_t;
+static int __ftl_re_interval(const char** pp, int ere, char** qq) {
+  const char* p = *pp;
+  const char* e = p;
+  while (*e && !(ere ? *e == '}' : e[0] == '\\' && e[1] == '}'))
+    e += e[0] == '\\' && e[1] ? 2 : 1;
+  if (!*e) return 9;
+  long m = -1, n = -1;
+  int comma = 0;
+  for (; *p >= '0' && *p <= '9'; p++) m = (m < 0 ? 0 : m > 100000 ? 100000 : m * 10) + (*p - '0');
+  if (*p == ',') {
+    comma = 1;
+    for (p++; *p >= '0' && *p <= '9'; p++) n = (n < 0 ? 0 : n > 100000 ? 100000 : n * 10) + (*p - '0');
+  }
+  if (p != e || (m < 0 && !comma)) return 10;
+  if (m < 0) m = 0;
+  if (!comma) n = m;
+  if (n >= 0 && n < m) return 10;
+  if (m > 32767 || n > 32767) return 15;
+  char* q = *qq;
+  *q++ = '{';
+  for (int k = 0; k < 2; k++) {
+    long v = k ? n : m;
+    if (k) *q++ = ',';
+    if (v < 0) continue;
+    char d[8];
+    int nd = 0;
+    do d[nd++] = (char)('0' + v % 10); while (v /= 10);
+    while (nd) *q++ = d[--nd];
+  }
+  *q++ = '}';
+  *qq = q;
+  *pp = ere ? e : e + 1;
+  return 0;
+}
+static char* __ftl_re_fold_range(char* q, int lo, int hi) {
+  for (int c = 1; c < 256; c++) {
+    int u = c >= 'a' && c <= 'z' ? c - 32 : c, b = c;
+    if (u < lo || u > hi) continue;
+    for (; b + 1 < 256; b++) {
+      int w = b + 1 >= 'a' && b + 1 <= 'z' ? b + 1 - 32 : b + 1;
+      if (w < lo || w > hi) break;
+    }
+    for (int k = 0; k < 2; k++) {
+      int x = k ? b : c;
+      if (k && b == c) break;
+      if (k) *q++ = '-';
+      if (!isalnum(x)) *q++ = '\\';
+      *q++ = (char)x;
+    }
+    c = b;
+  }
+  return q;
+}
 static char* __ftl_re_posix(const char* p, int cf, int* err) {
-  char* o = (char*)malloc(strlen(p) * 6 + 8);
+  char* o = (char*)malloc(strlen(p) * 8 + 32);
   char* q = o;
-  int ere = cf & 1, nl = cf & 4, start = 1, quant = 0, depth = 0;
+  int ere = cf & 1, nl = cf & 4, start = 1, lead = 1, quant = 0, depth = 0, r;
   for (; *p; p++) {
-    int c = (unsigned char)*p, st = 0, was = quant;
+    int c = (unsigned char)*p, st = 0, ld = 0, was = quant;
     quant = 0;
     if (c == '[') {
       *q++ = '[';
@@ -394,20 +447,40 @@ static char* __ftl_re_posix(const char* p, int cf, int* err) {
         *q++ = *p++;
         if (nl) { *q++ = '\\'; *q++ = 'n'; }
       }
-      if (*p == ']') { *q++ = '\\'; *q++ = *p++; }
+      int pk = 0, lo = 0;
+      char* qs = q;
+      if (*p == ']') { *q++ = '\\'; *q++ = *p++; pk = 1; lo = ']'; }
       for (;; p++) {
         if (!*p) { *err = 7; free(o); return 0; }
         if (*p == ']') break;
+        int v = (unsigned char)*p;
+        const char* ce = 0;
         if (*p == '[' && (p[1] == ':' || p[1] == '.' || p[1] == '=')) {
           const char* e = p + 2;
           while (*e && !(e[0] == p[1] && e[1] == ']')) e++;
           if (!*e) { *err = 7; free(o); return 0; }
-          if (p[1] == ':') { memcpy(q, p, (unsigned long)(e + 2 - p)); q += e + 2 - p; }
-          else if (e == p + 3) { if (!isalnum((unsigned char)p[2])) *q++ = '\\'; *q++ = p[2]; }
-          else { *err = 3; free(o); return 0; }
-          p = e + 1;
-          continue;
+          if (p[1] != ':' && e != p + 3) { *err = 3; free(o); return 0; }
+          if (p[1] != '.') {
+            if (pk == 3) { *err = 11; free(o); return 0; }
+            if (p[1] == ':') { memcpy(q, p, (unsigned long)(e + 2 - p)); q += e + 2 - p; }
+            else { if (!isalnum((unsigned char)p[2])) *q++ = '\\'; *q++ = p[2]; }
+            pk = 2;
+            p = e + 1;
+            continue;
+          }
+          v = (unsigned char)p[2];
+          ce = e + 1;
         }
+        int u = (cf & 2) && v >= 'a' && v <= 'z' ? v - 32 : v;
+        if (pk == 3) {
+          if (u < lo) { *err = 11; free(o); return 0; }
+          pk = 2;
+          if (cf & 2) { q = __ftl_re_fold_range(qs, lo, u); if (ce) p = ce; continue; }
+        } else if (!ce && v == '-' && pk && p[1] != ']') {
+          if (pk == 2) { *err = 11; free(o); return 0; }
+          pk = 3;
+        } else pk = 1, lo = u, qs = q;
+        if (ce) { if (!isalnum(v)) *q++ = '\\'; *q++ = (char)v; p = ce; continue; }
         if (*p == '\\') *q++ = '\\';
         *q++ = *p;
       }
@@ -415,10 +488,24 @@ static char* __ftl_re_posix(const char* p, int cf, int* err) {
     } else if (c == '\\') {
       int k = (unsigned char)*++p;
       if (!k) { *err = 5; free(o); return 0; }
-      if (!ere && strchr("(){}|+?", k)) { *q++ = (char)k; st = k == '(' || k == '|'; }
-      else if (k == '<' || k == '>') { *q++ = '\\'; *q++ = (char)k; }
-      else if ((k >= '1' && k <= '9') || strchr("wWsSbB", k)) {
+      if (!ere && k == '{') {
+        if (start || was) { *err = 13; free(o); return 0; }
+        p++;
+        if ((r = __ftl_re_interval(&p, 0, &q))) { *err = r; free(o); return 0; }
+        quant = 1;
+      } else if (!ere && (k == '+' || k == '?') && start) { *q++ = '\\'; *q++ = (char)k; }
+      else if (!ere && k == '?' && was) { memcpy(q, "{0,1}", 5); q += 5; quant = 1; }
+      else if (!ere && strchr("(){}|+?", k)) {
+        *q++ = (char)k;
+        st = ld = k == '(' || k == '|';
+        quant = k == '+' || k == '?';
+      }
+      else if (strchr("<>`'", k)) {
         *q++ = '\\', *q++ = (char)k;
+        st = 1;
+      } else if ((k >= '1' && k <= '9') || strchr("wWsSbB", k)) {
+        *q++ = '\\', *q++ = (char)k;
+        st = k == 'b' || k == 'B';
         if (k <= '9' && p[1] >= '0' && p[1] <= '9') memcpy(q, "(?:)", 4), q += 4;
       }
       else {
@@ -431,21 +518,27 @@ static char* __ftl_re_posix(const char* p, int cf, int* err) {
     } else if (ere && start && strchr("*+?{", c)) { *err = 13; free(o); return 0; }
     else if (!ere && strchr("(){}|+?", c)) { *q++ = '\\'; *q++ = (char)c; }
     else if (!ere && c == '*' && start) { *q++ = '\\'; *q++ = '*'; }
+    else if (!ere && c == '*' && was) { *err = 13; free(o); return 0; }
     else if (ere && c == '?' && was) { memcpy(q, "{0,1}", 5); q += 5; quant = 1; }
-    else if (ere && c == '{' && p[1] == ',') { *q++ = '{'; *q++ = '0'; }
+    else if (ere && c == '{') {
+      p++;
+      if ((r = __ftl_re_interval(&p, 1, &q))) { *err = r; free(o); return 0; }
+      quant = 1;
+    }
     else if (ere && c == ')' && !depth) { *q++ = '\\'; *q++ = ')'; }
     else if (!ere && c == '^') {
-      if (!start) *q++ = '\\';
+      if (!lead) *q++ = '\\';
       *q++ = '^';
-      st = start;
+      st = lead;
     } else if (!ere && c == '$' && p[1] && !(p[1] == '\\' && (p[2] == ')' || p[2] == '|'))) { *q++ = '\\'; *q++ = '$'; }
     else {
       *q++ = (char)c;
-      quant = ere && (c == '*' || c == '+' || c == '?' || c == '}');
+      quant = c == '*' || (ere && (c == '+' || c == '?'));
       depth += ere && c == '(' ? 1 : ere && c == ')' ? -1 : 0;
-      st = ere && (c == '(' || c == '|' || c == '^');
+      st = ere && (c == '(' || c == '|' || c == '^' || c == '$');
     }
     start = st;
+    lead = ld;
   }
   *q = 0;
   return o;

@@ -205,6 +205,13 @@ inline const StdHeader std_headers[] = {
     {"chrono", "*chrono chrono_literals"},
     {"string", "*string wstring u8string u16string u32string basic_string char_traits *to_string *stoi *stol *stoll *stoul *stoull *stof *stod stold getline"},
     {"string_view", "string_view wstring_view u8string_view u16string_view u32string_view basic_string_view"},
+    {"bit", "bit_cast byteswap has_single_bit bit_ceil bit_floor bit_width rotl rotr countl_zero countl_one countr_zero countr_one popcount endian"},
+    {"charconv", "to_chars from_chars to_chars_result from_chars_result chars_format"},
+    {"expected", "expected unexpected unexpect unexpect_t bad_expected_access"},
+    {"filesystem", "filesystem"},
+    {"format", "format format_to format_to_n formatted_size vformat vformat_to formatter format_string wformat_string format_args wformat_args make_format_args make_wformat_args basic_format_arg basic_format_args basic_format_context format_context wformat_context format_parse_context wformat_parse_context basic_format_parse_context format_error visit_format_arg runtime_format range_format format_kind range_formatter enable_nonlocking_formatter_optimization"},
+    {"ranges", "ranges views"},
+    {"span", "span dynamic_extent as_bytes as_writable_bytes"},
     {"functional", "*function bind hash less greater plus minus multiplies divides modulus negate equal_to not_equal_to greater_equal less_equal logical_and logical_or logical_not bit_and bit_or bit_xor bit_not ref cref reference_wrapper invoke invoke_r mem_fn not_fn placeholders bind_front bind_back identity default_searcher boyer_moore_searcher boyer_moore_horspool_searcher move_only_function"},
 };
 //@end

@@ -43,16 +43,17 @@ struct SymbolData {
     usize sym_off = base + tail.size();
     u8 zero[24] = {};
     put(zero, 24);
-    auto sym = [&](StringView name, u8 info, u16 shndx, u64 addr, u64 size) {
-        u32 at = u32(strtab.size());
-        append_shown_name(strtab, name);
-        strtab += '\0';
-        put_v(at, info, u8{0}, shndx, addr, size);
+    struct Sym {
+        StringView name;
+        u8 type;
+        u16 shndx;
+        u64 addr, size;
     };
+    Vec<Sym> syms;
     for (usize k = 0; k < fs.size(); ++k) {
         u64 addr = image_base + text_off + fs[k].first;
         u64 size = (k + 1 < fs.size() ? fs[k + 1].first : img.code_size) - fs[k].first;
-        sym(fs[k].second->name, 0x12, ShText, addr, size);
+        syms.push_back({fs[k].second->name, 2, ShText, addr, size});
     }
     if (img.debug || img.symbols)
         for (usize i = 0; i < m.globals.size(); ++i) {
@@ -60,7 +61,26 @@ struct SymbolData {
             if (!(*sd.glob_live)[i] || g.tls || g.name.empty() || g.name[0] == '.') continue;
             u64 addr = (*sd.glob_addr)[i];
             u16 sec = addr - sd.ro_addr < sd.ro_size ? ShRodata : g.zero ? ShBss : ShData;
-            sym(g.name, 0x11, sec, addr, g.size);
+            syms.push_back({g.name, 1, sec, addr, g.size});
+        }
+    UnorderedMap<StringView, u32> uses;
+    for (const Sym& s : syms) ++uses[s.name];
+    auto local = [&](const Sym& s) {
+        StringView n = s.name;
+        usize dot = n.rfind('.');
+        bool numbered = dot != StringView::npos && dot + 1 < n.size()
+            && std::all_of(n.begin() + dot + 1, n.end(), [](char c) { return c >= '0' && c <= '9'; });
+        return uses[n] > 1 || numbered || n.find("(anonymous") != StringView::npos;
+    };
+    u32 n_local = 1;
+    for (int pass = 0; pass < 2; ++pass)
+        for (const Sym& s : syms) {
+            if (local(s) != (pass == 0)) continue;
+            n_local += pass == 0;
+            u32 at = u32(strtab.size());
+            append_shown_name(strtab, s.name);
+            strtab += '\0';
+            put_v(at, u8((pass == 0 ? 0x00 : 0x10) | s.type), u8{0}, s.shndx, s.addr, s.size);
         }
     usize sym_size = base + tail.size() - sym_off;
     usize str_off = base + tail.size();
@@ -97,7 +117,7 @@ struct SymbolData {
     sh(n_data, 1, 3, sd.data_addr, sd.data_off, sd.data_size, 0, 0, 8, 0);
     sh(n_bss, 8, 3, sd.data_addr + sd.data_size, sd.data_off + sd.data_size, sd.bss_end - sd.data_size, 0, 0, 8,
        0);
-    sh(n_sym, 2, 0, 0, sym_off, sym_size, ShStrtab, 1, 8, 24);
+    sh(n_sym, 2, 0, 0, sym_off, sym_size, ShStrtab, n_local, 8, 24);
     sh(n_str, 3, 0, 0, str_off, strtab.size(), 0, 0, 1, 0);
     sh(n_ro, 1, 2, sd.ro_addr, sd.ro_off, sd.ro_size, 0, 0, 8, 0);
     for (usize k = 0; k < dwarf.size(); ++k) sh(n_dwarf[k], 1, 0, 0, dwarf_off[k], dwarf[k].second.size(), 0, 0, 1, 0);

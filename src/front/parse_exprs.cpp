@@ -384,13 +384,14 @@ Type* Parser::ordering_type(int k) {
     return ordering_types_[k];
 }
 
-bool Parser::is_ordering_name(const Token& t) const {
+bool Parser::is_ordering_name(const Token& t, int q) const {
     if (t.kind != Tok::Ident) return false;
     if (!spec_name(t.sym)) {
         need_decl(t.sym);
         return false;
     }
-    return !lookup(t.sym) && (t.sym == S_strong_ordering || t.sym == S_weak_ordering || t.sym == S_partial_ordering);
+    const Entry* e = q == qual_std ? nullptr : q >= 0 ? lookup_in(u32(q), t.sym) : lookup(t.sym);
+    return !e && (t.sym == S_strong_ordering || t.sym == S_weak_ordering || t.sym == S_partial_ordering);
 }
 
 bool Parser::lvalue_behind_comma(const Expr* e) {
@@ -405,7 +406,8 @@ bool Parser::arm_converts_to_class(Expr* x, Type* ct) {
     if (x->ty->kind == TypeKind::Void) return false;
     if (x->ty->is_class() && (x->ty->sd == ct->sd || is_base_of(ct, x->ty, nullptr))) return true;
     if (x->ty->is_class() && has_conversion_to(x, ct)) return true;
-    if (is_function_wrapper(ct) || ct->sd->str_view) return true;
+    if (is_function_wrapper(ct)) return true;
+    if (ct->sd->str_view) return !x->ty->is_class() || x->ty->sd->std_string || string_like_base(x->ty);
     Vec<Func*> ctors;
     for (Func* m : ct->sd->methods)
         if (m->is_ctor) ctors.push_back(m);
@@ -2436,6 +2438,14 @@ Expr* Parser::postfix_full(Expr* e) {
                 if (TemplateDef* td = member_templates_of(obj, name, tds, loc)) {
                     Vec<TArg> bound = parse_template_arg_list(td, &tds);
                     bool xobj = std::ranges::all_of(tds, [](const TemplateDef* t) { return t->xobj; });
+                    if (!is(Tok::LParen) && tds.size() == 1 && !xobj) {
+                        Vec<TArg> targs = bound;
+                        Expr* r = fn_template_value(td, targs, true, loc);
+                        if (r->kind == ExprKind::FuncRef && r->fn && r->fn->is_static) {
+                            e = is_pure(obj) ? r : comma(obj, r);
+                            continue;
+                        }
+                    }
                     e = finish_member_template_call(xobj ? e : obj, tds, bound, parse_args(), loc);
                     continue;
                 }
@@ -4083,7 +4093,7 @@ Expr* Parser::primary_full() {
     usize qual_start = pos_;
     int qns = skip_qualifiers(pre_qualified ? pre_ns : qual_none);
     if (pos_ == qual_start && is(Tok::ColonColon)) next();
-    if (cxx() && peek(1).kind == Tok::LParen && is_ordering_name(peek())) {
+    if (cxx() && peek(1).kind == Tok::LParen && is_ordering_name(peek(), qns)) {
         Type* ot = ordering_named(interner().name(peek().sym));
         next();
         next();
@@ -4092,7 +4102,7 @@ Expr* Parser::primary_full() {
         return cast(rvalue(x), ot);
     }
     if (cxx() && peek(1).kind == Tok::ColonColon && peek(2).kind == Tok::Ident) {
-        Type* ot = is_ordering_name(peek()) ? ordering_named(interner().name(peek().sym)) : nullptr;
+        Type* ot = is_ordering_name(peek(), qns) ? ordering_named(interner().name(peek().sym)) : nullptr;
         if (!ot && peek().kind == Tok::Ident)
             if (Type* a = typedef_named(peek().sym); a && ordering_kind(a) >= 0) ot = a;
         if (ot) {
@@ -5619,7 +5629,7 @@ Expr* Parser::gcc_builtin(StringView name, SrcLoc loc) {
         auto a = call_args();
         if (a.size() != 1 || const_int(a[0]) != 0)
             fatal(loc, "{}: only level 0 is supported", name);
-        return cast(asm_expr(name.ends_with("frame_address") ? AsmOp::StackPtr : AsmOp::ReturnAddr, 0, {}, loc),
+        return cast(asm_expr(name.ends_with("frame_address") ? AsmOp::FrameAddr : AsmOp::ReturnAddr, 0, {}, loc),
                     ptr(void_type));
     }
     if (name == "__builtin_setjmp" || name == "__builtin_longjmp") fatal_unsupported(loc, Unsupported::builtin_setjmp);

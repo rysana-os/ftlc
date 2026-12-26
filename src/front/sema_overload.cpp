@@ -939,8 +939,16 @@ bool Parser::list_fits_aggregate(Expr* a, Type* b) {
         if (!fe->is_integer() || fe->size > 4) break;
         if (Types::unqual(x->ty->base)->size != fe->size) return false;
     }
-    for (const Field& f : sd->fields)
-        if (f.anon_of || f.bit_width || f.ty->kind == TypeKind::Array || f.ty->is_class()) return true;
+    for (usize i = 0; i < sd->fields.size(); ++i) {
+        const Field& f = sd->fields[i];
+        if (f.anon_of || f.bit_width || f.ty->kind == TypeKind::Array) return true;
+        if (!f.ty->is_class() || i >= a->args().size()) continue;
+        Expr* x = a->args()[i];
+        if (x->kind == ExprKind::Desig) return true;
+        if (x->kind != ExprKind::InitList && !(x->ty && x->ty->is_class() && same_type(x->ty, f.ty))
+            && !has_user_ctor(f.ty))
+            return true;
+    }
     if (a->args().size() > sd->fields.size()) return false;
     for (usize i = 0; i < a->args().size(); ++i)
         if (simple_elem_mismatch(a->args()[i], sd->fields[i].ty)) return false;
@@ -1430,6 +1438,7 @@ ConvSeq Parser::conv_seq(Func* f, Type* p, Expr* a, bool is_this, bool std_only,
                         s.second = q2.rank;
                         if (q2.derived_to_base && !q2.mem_ptr) s.derived_to_base = true, s.from = q2.from, s.to = q2.to;
                         s.to_void_ptr = q2.to_void_ptr;
+                        s.qual = q2.qual, s.qual_cv = q2.qual_cv;
                     }
                 }
                 if (s.user && byref && s.user->ty->base->kind == TypeKind::Ref && !s.user->ty->base->rref
@@ -2007,6 +2016,14 @@ int Parser::compare_ics(const ConvSeq& x, const ConvSeq& y) {
         }
         if (x.to_void_ptr != y.to_void_ptr && (x.derived_to_base || y.derived_to_base))
             return x.to_void_ptr ? -1 : 1;
+        if (x.to_void_ptr == y.to_void_ptr && bool(x.derived_to_base) == bool(y.derived_to_base)
+            && (!x.derived_to_base || (x.to && y.to && x.to->sd == y.to->sd))) {
+            if (x.qual != y.qual) return x.qual ? -1 : 1;
+            if (x.qual && x.qual_cv != y.qual_cv) {
+                if ((x.qual_cv & y.qual_cv) == x.qual_cv) return 1;
+                if ((x.qual_cv & y.qual_cv) == y.qual_cv) return -1;
+            }
+        }
         return 0;
     }
     bool ix = x.rank == ConvSeq::Exact && !x.qual, iy = y.rank == ConvSeq::Exact && !y.qual;
@@ -2456,6 +2473,7 @@ scan:
                 if ((!deleted_fns_.empty() || deleted_templates_) && !in_deleted_check_)
                     deleted_overload_check(cands, best, args, loc, what == op_what ? nullptr : what, obj_first, copy_init);
                 if (!diag_quiet()) explain_tie(viables[w], viables[i], args);
+                if (what == op_what) amb_op_fns_[0] = viables[w].f, amb_op_fns_[1] = viables[i].f;
                 fatal(loc, "call to '{}' is ambiguous", n);
             }
     }
@@ -3532,11 +3550,25 @@ void Parser::drop_unassociated_friends(Vec<Func*>& cands, const Vec<Expr*>& args
 }
 
 Expr* Parser::call_overload_set_impl(const Entry* e0, Vec<Expr*>& args, Vec<TArg>* explicit_args, SrcLoc loc) {
-    const Entry ent = *e0;
+    Entry ent = *e0;
     const Entry* e = &ent;
     bool using_call = exchange(using_call_, false);
     SrcLoc callee = exchange(callee_loc_, {});
     bool unqualified = adl_;
+    if (unqualified && cxx() && e->kind == EntryKind::Func && !e->rt && !e->value) {
+        auto friends_only = [](const Entry& o) {
+            if (o.kind != EntryKind::Func) return false;
+            for (const Func* f = static_cast<const Func*>(o.p); f; f = f->next_overload)
+                if (!f->hidden_in || !f->hidden_in->is_class()) return false;
+            return true;
+        };
+        u32 sym = static_cast<Func*>(e->p)->method ? static_cast<Func*>(e->p)->method : adl_sym_;
+        for (u32 k = static_cast<Func*>(e->p)->ns; sym && friends_only(ent) && k;) {
+            k = nss_[k].parent;
+            if (const Entry* o = lookup_in(k, sym, false); o && (o->kind == EntryKind::Func || o->kind == EntryKind::Template))
+                ent = *o;
+        }
+    }
     Vec<Func*> cands;
     u32 name = 0;
     bool user_tmpl = false;
@@ -4388,9 +4420,9 @@ int Parser::comparison_pick(ExprKind op, Expr* l, Expr* r, SrcLoc loc, Expr** bu
     bool cmp3 = op == ExprKind::Comma;
     const char* opn = cmp3 ? "operator<=>" : op_name(op);
     bool rel = op != ExprKind::Eq && op != ExprKind::Ne;
-    Func* fs[3] = {};
+    Func* fs[6] = {};
     Func* deleted = nullptr;
-    ConvSeq seqs[3][2];
+    ConvSeq seqs[6][2];
     bool lib = true;
     bool sym = same_type(l->ty, r->ty) && lvalue_like(l) == lvalue_like(r) && l->xvalue == r->xvalue && obj_const(l) == obj_const(r);
     NoUserOp mk;
@@ -4435,7 +4467,7 @@ int Parser::comparison_pick(ExprKind op, Expr* l, Expr* r, SrcLoc loc, Expr** bu
             && (contains(befrienders_[s], t->sd) || contains(befrienders_[sym_cmp3], t->sd));
     };
     auto by_friend = [&] { return (*built = defaulted_compare(op, l, r, loc)) ? 0 : -1; };
-    bool implicit[3] = {};
+    bool implicit[6] = {};
     if (op == ExprKind::Eq && sym) {
         last_op_fn_ = nullptr;
         Expr* c = *built = user_operator("operator==", {l, r}, loc);
@@ -4456,12 +4488,17 @@ int Parser::comparison_pick(ExprKind op, Expr* l, Expr* r, SrcLoc loc, Expr** bu
         StringView name = k == 0 ? StringView(opn) : rel ? "operator<=>" : "operator==";
         int src = op == ExprKind::Eq || cmp3 ? 0 : 1;
         Func* f = k == 2 && sym ? fs[src] : nullptr;
+        Func* twin = nullptr;
         if (!(k == 2 && sym)) {
-            last_op_fn_ = deleted_op_fn_ = nullptr, pick_only_ = true;
+            last_op_fn_ = deleted_op_fn_ = amb_op_fns_[0] = amb_op_fns_[1] = nullptr, pick_only_ = true;
             if (softly([&] { return user_operator(name, {a, b}, loc) != nullptr; })) f = last_op_fn_;
             else if (k == 0 && deleted_op_fn_ && (deleted_op_fn_->cls ? deleted_op_fn_->method : deleted_op_fn_->name)
                                                        == interner().intern(name))
                 f = deleted = deleted_op_fn_;
+            else if (Func *p = amb_op_fns_[0], *q = amb_op_fns_[1]; p && q && !p->runtime && !q->runtime
+                     && (p->cls ? p->method : p->name) == interner().intern(name)
+                     && (q->cls ? q->method : q->name) == interner().intern(name))
+                f = p, twin = q;
             pick_only_ = false;
         }
         if (!fs[0] && friend_beats(f)) return by_friend();
@@ -4474,6 +4511,11 @@ int Parser::comparison_pick(ExprKind op, Expr* l, Expr* r, SrcLoc loc, Expr** bu
         for (int i = 0; i < 2; ++i)
             seqs[k][k == 2 ? 1 - i : i] = k == 2 && sym ? seqs[src][i] : conv_seq(f, f->ty->params[first + i], i ? b : a, i == 0 && has_this(f));
         fs[k] = f, lib &= f->runtime;
+        if (twin && sret_count(twin) + 2 <= twin->ty->params.size() && !(k && !rel && has_matching_ne(twin, a, b, loc))) {
+            for (int i = 0; i < 2; ++i)
+                seqs[k + 3][k == 2 ? 1 - i : i] = conv_seq(twin, twin->ty->params[sret_count(twin) + i], i ? b : a, i == 0 && has_this(twin));
+            fs[k + 3] = twin;
+        }
     }
     if (lib) return done(-1);
     auto better = [&](int i, int j) {
@@ -4485,18 +4527,20 @@ int Parser::comparison_pick(ExprKind op, Expr* l, Expr* r, SrcLoc loc, Expr** bu
         if (b || w) return b && !w;
         int t = fs[i] == fs[j] ? 0 : tie_break(fs[i], 0, fs[j], 0);
         if (t == 1 || t == -1) return t > 0;
-        return (i == 0) != (j == 0) ? i == 0 : i == 1 && j == 2;
+        return (i % 3 == 0) != (j % 3 == 0) ? i % 3 == 0 : i % 3 == 1 && j % 3 == 2;
     };
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 6; ++i) {
         bool best = fs[i] != nullptr;
-        for (int j = 0; j < 3 && best; ++j) best = j == i || !fs[j] || better(i, j);
+        for (int j = 0; j < 6 && best; ++j) best = j == i || !fs[j] || better(i, j);
         if (best && fs[i] == deleted) deleted_call(deleted, loc);
         if (best && implicit[i]) {
             *built = defaulted_compare(ExprKind::Eq, i == 2 ? r : l, i == 2 ? l : r, loc);
             return *built ? i : -1;
         }
-        if (best) return done(i);
+        if (best) return done(i % 3);
     }
+    for (int i = 3; i < 6; ++i)
+        if (fs[i]) return i - 3;
     if (cmp3 && !strict) return done(-1);
     fatal(loc, "call to '{}' is ambiguous", opn);
 }

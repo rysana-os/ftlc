@@ -214,9 +214,28 @@ int Parser::partial_spec_order(TemplateDef* td, TemplateDef* x, TemplateDef* y) 
             else out.push_back(ntv_type(t.value, nullptr, t.vph));
         }
     };
+    auto with_defaults = [&](Type* t) {
+        TemplateDef* d = t->kind == TypeKind::Dep ? t->tmpl : nullptr;
+        if (!d || d->ttp_index >= 0 || d->is_alias || t->params.size() >= d->params.size()) return t;
+        Vec<TArg> args;
+        for (Type* q : t->params) {
+            if (!q || (q->kind == TypeKind::Void && !Deduction::is_value(q)) || is_arg_pack(q)) return t;
+            args.push_back(Deduction::is_value(q) ? Deduction::elem_targ(q) : TArg{q});
+        }
+        for (usize i = args.size(); i < d->params.size(); ++i)
+            if (d->params[i].is_pack || !d->params[i].dflt_pos) return t;
+        Override in_pat(in_pattern_, true);
+        args = template_args(d, std::move(args));
+        Type* r = instantiate_class(d, std::move(args));
+        return r && r->kind == TypeKind::Dep && r->tmpl == d && r->params.size() == d->params.size() ? r : t;
+    };
     Vec<Type*> tx, ty;
     types(*px, tx);
     types(*py, ty);
+    for (usize i = 0; i < tx.size() && i < ty.size(); ++i)
+        if (tx[i]->kind == TypeKind::Dep && ty[i]->kind == TypeKind::Dep && tx[i]->tmpl && tx[i]->tmpl == ty[i]->tmpl
+            && tx[i]->params.size() != ty[i]->params.size())
+            tx[i] = with_defaults(tx[i]), ty[i] = with_defaults(ty[i]);
     bool x_ge = PartialOrder::deduces(*this, ty, tx, nullptr), y_ge = PartialOrder::deduces(*this, tx, ty, nullptr);
     if (x_ge != y_ge) return x_ge ? 1 : -1;
     if (!x_ge) return 0;

@@ -47,7 +47,6 @@ bool bit_cast_opaque(const Type* t) {
 
 struct ConstEval {
     Parser* p;
-    const bool cxx = p->cxx() || p->rt_folding_;
     struct Blk {
         u32 off = 0, size = 0;
         u32 filled = 0;
@@ -140,8 +139,10 @@ struct ConstEval {
     int depth = 0;
     bool ok = true;
     bool hard = false;
+    bool off_end = false;
     bool trace = false;
     bool recorded = false;
+    const bool cxx = p->cxx() || p->rt_folding_;
     Stmt* seek = nullptr;
 
     Expr* cur = nullptr;
@@ -1944,7 +1945,7 @@ struct ConstEval {
         reclaim(start, rt, rt->is_aggregate() ? slot : r);
         if (rt->is_aggregate()) return nargs ? slot : (fail(), 0);
         if (rt->kind == TypeKind::Void) return 0;
-        if (fl != Ret) return fail(), 0;
+        if (fl != Ret) return off_end = true, fail(), 0;
         return rt->is_float() ? fval(dbl(r), rt) : rt->is_integer() ? wrap(r, rt) : r;
     }
 
@@ -2097,13 +2098,13 @@ bool Parser::int_binop(Expr* e, i64* out) {
 }
 
 bool Parser::const_eval(Expr* e, i64* out, bool fp) {
-    ce_hard_ = false;
+    ce_hard_ = ce_off_end_ = false;
     ce_last_ = {0, e, nullptr, nullptr};
     if ((!cxx() && !c_constexpr_) || (fp && !e->ty->is_float())) return false;
     ConstEval ev{this};
     i64 v = ev.eval(e);
     ev.no_leak(e->loc);
-    ce_hard_ = ev.hard;
+    ce_hard_ = ev.hard, ce_off_end_ = ev.off_end;
     if (!ev.ok) return false;
     if (fp) return *out = v, true;
     bool fn_ptr = e->ty->is_ptr() && e->ty->base && e->ty->base->kind == TypeKind::Func
@@ -2152,13 +2153,13 @@ Parser::ConstVal Parser::const_value(Expr* e, ConstVal::Mode mode) {
 }
 
 bool Parser::const_eval_data(Expr* e, Type* t, Vec<u8>& out, Vec<Var::Reloc>* relocs_out) {
-    ce_hard_ = false;
+    ce_hard_ = ce_off_end_ = false;
     ce_last_ = {1, e, t, nullptr};
     if ((!cxx() && !c_constexpr_) || !t->is_aggregate() || t->is_string() || t->is_vector()) return false;
     ConstEval ev{this};
     u32 b = ev.start(1, e, t, nullptr);
     ev.no_leak(e->loc);
-    ce_hard_ = ev.hard;
+    ce_hard_ = ev.hard, ce_off_end_ = ev.off_end;
     if (!ev.ok || !ev.mem[b].written) return false;
     Vec<u32> ptrs;
     if (relocs_out && pointer_offsets(t, 0, ptrs)) return image_relocs(ev, b, t, nullptr, ptrs, out, *relocs_out);
@@ -2173,7 +2174,7 @@ bool Parser::const_eval_data(Expr* e, Type* t, Vec<u8>& out, Vec<Var::Reloc>* re
 }
 
 bool Parser::const_eval_into(Var* v, Expr* init, Vec<u8>& out, Vec<Var::Reloc>* relocs_out) {
-    ce_hard_ = false;
+    ce_hard_ = ce_off_end_ = false;
     ce_last_ = {2, init, nullptr, v};
     if (!cxx()) return false;
     Vec<u32> ptrs;
@@ -2184,7 +2185,7 @@ bool Parser::const_eval_into(Var* v, Expr* init, Vec<u8>& out, Vec<Var::Reloc>* 
     ConstEval ev{this};
     u32 b = ev.start(2, init, nullptr, v);
     ev.no_leak(init->loc);
-    ce_hard_ = ev.hard;
+    ce_hard_ = ev.hard, ce_off_end_ = ev.off_end;
     ce_identity_ = ev.identity || ev.addr_ints;
     if (!ev.ok) return false;
     Vec<Var::Reloc> relocs;
@@ -2300,7 +2301,7 @@ void Parser::explain_const_failure() {
     ev.frames.push_back({nullptr, nullptr, {}});
     ev.start(last.kind, last.e, last.t, last.v);
     ev.no_leak(last.e->loc);
-    ce_hard_ = ev.hard;
+    ce_hard_ = ev.hard, ce_off_end_ = ev.off_end;
     if (!ev.recorded) return;
     diag_note_at(ev.why_loc, "evaluation stopped: {}", ev.why);
     if (ev.why_stack.empty()) return;

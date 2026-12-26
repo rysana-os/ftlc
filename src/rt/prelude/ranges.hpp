@@ -685,9 +685,9 @@ template <class I, class S, bool Bidi = true> struct __ftl_common_it {
   __ftl_iref<I> operator*() const { return *it; }
   auto operator->() const requires copyable<I> && (is_pointer_v<I> || requires(const I& i) { i.operator->(); }
                                                   || is_reference_v<iter_reference_t<I>> || constructible_from<value_type, iter_reference_t<I>>) {
-    struct P { value_type v; const value_type* operator->() const { return addressof(v); } };
+    struct P { value_type v; const value_type* operator->() const { return std::addressof(v); } };
     if constexpr (is_pointer_v<I> || requires(const I& i) { i.operator->(); }) return it;
-    else if constexpr (is_reference_v<iter_reference_t<I>>) return addressof(*it);
+    else if constexpr (is_reference_v<iter_reference_t<I>>) return std::addressof(*it);
     else return P{*it};
   }
   __ftl_common_it& operator++() { ++it; return *this; }
@@ -2163,7 +2163,7 @@ struct __ranges_ref_view : __ranges_view_interface<__ranges_ref_view<R>> {
   static void __fun(R&);
   static void __fun(R&&) = delete;
   template <class T> requires(!is_same_v<remove_cvref_t<T>, __ranges_ref_view> && is_convertible_v<T, R&> && requires { __fun(declval<T>()); })
-  constexpr __ranges_ref_view(T&& t) : __r(addressof(static_cast<R&>(static_cast<T&&>(t)))) {}
+  constexpr __ranges_ref_view(T&& t) : __r(std::addressof(static_cast<R&>(static_cast<T&&>(t)))) {}
   constexpr R& base() const { return *__r; }
   constexpr typename __ftl_ccit<R>::type begin() const { return __ftl_rb(*__r); }
   constexpr typename __ftl_ccit<R, decltype(__ftl_re(declval<R&>()))>::type end() const { return __ftl_re(*__r); }
@@ -5499,16 +5499,16 @@ __FTL_RG_OBJ(set_symmetric_difference) __FTL_RG_OBJ(merge)
 __FTL_RG_OBJ(next) __FTL_RG_OBJ(prev) __FTL_RG_OBJ(iter_swap) __FTL_RG_OBJ(iter_move)
 //@section memory ranges algorithm numeric functional ?ranges ?views
 template <class O> using __ftl_uval = remove_cvref_t<decltype(*declval<O&>())>;
-template <class I, class S> requires is_nothrow_destructible_v<__ftl_uval<I>> I __ranges_destroy(I b, S e) { for (; b != e; ++b) destroy_at(addressof(*b)); return b; }
+template <class I, class S> requires is_nothrow_destructible_v<__ftl_uval<I>> I __ranges_destroy(I b, S e) { for (; b != e; ++b) destroy_at(std::addressof(*b)); return b; }
 template <class R> requires __ftl_rng<R> __ranges_borrowed_iterator_t<R> __ranges_destroy(R&& r) { return __ranges_destroy(begin(r), end(r)); }
-template <class I, class N> requires is_nothrow_destructible_v<__ftl_uval<I>> I __ranges_destroy_n(I b, N n) { for (; n > 0; ++b, (void)--n) destroy_at(addressof(*b)); return b; }
+template <class I, class N> requires is_nothrow_destructible_v<__ftl_uval<I>> I __ranges_destroy_n(I b, N n) { for (; n > 0; ++b, (void)--n) destroy_at(std::addressof(*b)); return b; }
 template <class T> requires is_nothrow_destructible_v<T> constexpr void __ranges_destroy_at(T* p) { destroy_at(p); }
 template <class T, class... A> requires(!is_function_v<T> && requires(void* p, A&&... a) { ::new (p) T(static_cast<A&&>(a)...); })
 constexpr T* __ranges_construct_at(T* p, A&&... a) { return construct_at(p, static_cast<A&&>(a)...); }
 #define __FTL_UNINIT(cond, step, make)                                                                                 \
   O s = o;                                                                                                             \
   try {                                                                                                                \
-    for (; cond; step) ::new ((void*)addressof(*o)) __ftl_uval<O> make;                                               \
+    for (; cond; step) ::new ((void*)std::addressof(*o)) __ftl_uval<O> make;                                          \
   } catch (...) {                                                                                                      \
     __ranges_destroy(s, o);                                                                                            \
     throw;                                                                                                             \

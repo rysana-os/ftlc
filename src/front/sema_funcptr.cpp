@@ -639,7 +639,7 @@ Expr* Parser::resolve_member_fn_pointer(Expr* e, Type* to) {
     if (it == mfp_overloads_.end()) return e;
     if (!to->mem_of) {
         for (Func* s : it->second.all)
-            if (s->is_static && !s->inst_of && (deduce_ret_now(s), same_type(s->ty, to->base))) return use(s), func_address(s, e->loc);
+            if (s->is_static && !s->inst_of && (deduce_ret_now(s), same_or_drops_nx(s->ty, to->base))) return use(s), func_address(s, e->loc);
             else if (s->static_lambda && func_has_type(s, to->base)) return closure_to_fn_ptr(s->cls, own_fn_type(s), e->loc);
         Type* cls = it->second.cls;
         u32 name = it->second.all.empty() ? it->second.name : it->second.all[0]->method;

@@ -320,7 +320,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
         for (Inst* i : insts_of(f_)) {
             if (i->dead) continue;
             auto tls = [&](const Inst* g) { return tls_global(g); };
-            if (is_asm(i, AsmOp::ReturnAddr) || is_asm(i, AsmOp::StackPtr) || tls(i) || any_of(i->ops, tls))
+            if (is_asm(i, AsmOp::ReturnAddr) || is_asm(i, AsmOp::FrameAddr) || tls(i) || any_of(i->ops, tls))
                 needs_fp_ = true;
             if (i->op == Op::Alloca) align_ = max(align_, i->align()), alloca = true;
         }
@@ -1664,7 +1664,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
             case AsmOp::Nop: a_.ins(nop()); break;
             case AsmOp::Mfence:
             case AsmOp::Barrier: a_.ins(dmb_ish()); break;
-            case AsmOp::StackPtr: a_.ins(mov_sp(X0, SP)); break;
+            case AsmOp::FrameAddr: a_.ins(mov_sp(X0, FP)); break;
             case AsmOp::ThreadPtr: target_os_macos ? thread_ptr(X0, S1) : a_.ins(mrs_tpidr(X0)); break;
             case AsmOp::ReturnAddr: a_.ins(ldst_uimm(3, 1, false, X0, FP, 8)); break;
             case AsmOp::AtomicLoad: a_.ins(plain ? ldst_uimm(size, 1, false, X0, 1, 0) : ldar(size, X0, 1)); break;

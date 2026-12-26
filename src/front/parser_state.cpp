@@ -506,7 +506,8 @@ int Parser::qual_chain_slow(usize k, usize* end, int ns) const {
     }
     while (peek(k).kind == Tok::Ident && peek(k + 1).kind == Tok::ColonColon) {
         u32 s = peek(k).sym;
-        if (s == S_std
+        const Entry* own_std = s == S_std && ns > 0 ? lookup_in(u32(ns), s) : nullptr;
+        if ((s == S_std && !(own_std && own_std->kind == EntryKind::Namespace))
             || (is_ident(S_npos, k + 2) &&
                 peek(k + 3).kind != Tok::LParen && !own_npos(k, ns))) {
             if (ns < 0) ns = -2;
@@ -938,7 +939,8 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
     if (!cxx() && kind == EntryKind::Type && c_enum(static_cast<Type*>(p)) && !stack.empty()
         && stack.back().depth == depth() && !stack.back().rt
         && (stack.back().kind == EntryKind::Var || stack.back().kind == EntryKind::EnumConst
-            || stack.back().kind == EntryKind::Func)) {
+            || stack.back().kind == EntryKind::Func
+            || (stack.back().kind == EntryKind::Type && value == 1 && stack.back().value == 0 && stack.back().p != p))) {
         Entry top = take_back(stack);
         declare_checked(sym, kind, p, value, loc);
         table_[sym].push_back(top);
@@ -947,8 +949,11 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
     bool no_conflict = cxx() && (kind == EntryKind::Var || kind == EntryKind::EnumConst) && !stack.empty()
         && stack.back().kind == EntryKind::Type && class_body_depth_ == 0 && (!stack.back().rt || in_runtime())
         && class_head_name(static_cast<Type*>(stack.back().p), sym);
-    no_conflict |= !cxx() && (kind == EntryKind::Var || kind == EntryKind::EnumConst) && !stack.empty()
-        && stack.back().kind == EntryKind::Type && !stack.back().rt && c_enum_tags_.contains(sym)
+    no_conflict |= !cxx()
+        && (kind == EntryKind::Var || kind == EntryKind::EnumConst
+            || (kind == EntryKind::Type && value == 0 && !stack.empty() && stack.back().value == 1
+                && stack.back().p != p))
+        && !stack.empty() && stack.back().kind == EntryKind::Type && !stack.back().rt && c_enum_tags_.contains(sym)
         && c_enum_tags_[sym] == stack.back().p;
     no_conflict |= kind == EntryKind::Var && decl_internal_ && depth() == 0 && !stack.empty()
         && stack.back().kind == EntryKind::Var

@@ -10,23 +10,42 @@ template <class P> struct __path_iter {
   using difference_type = long;
   using pointer = const P*;
   using reference = const P&;
-  vector<P> __v;
-  unsigned long __i = 0;
   const P* __p = nullptr;
-  const P& operator*() const { return __v[__i]; }
-  const P* operator->() const { return &__v[__i]; }
+  unsigned long __b = (unsigned long)-1;
+  P __e;
+  void __set(unsigned long b) {
+    __b = b;
+    const auto& s = __p->__s;
+    if (b == (unsigned long)-1 || b == s.size()) __e.__s.clear();
+    else if (s[b] == '/') __e.__s.assign(s.data(), s.find_first_not_of('/') == s.npos ? s.size() : 1);
+    else {
+      unsigned long e = s.find('/', b);
+      __e.__s.assign(s.data() + b, (e == s.npos ? s.size() : e) - b);
+    }
+  }
+  const P& operator*() const { return __e; }
+  const P* operator->() const { return &__e; }
   __path_iter& operator++() {
-    ++__i;
+    const auto& s = __p->__s;
+    unsigned long n = (unsigned long)-1, e;
+    if (__b == s.size()) {
+    } else if (s[__b] == '/') n = s.find_first_not_of('/');
+    else if ((e = s.find('/', __b)) != s.npos) n = s.find_first_not_of('/', e), n = n == s.npos ? s.size() : n;
+    __set(n);
     return *this;
   }
   __path_iter operator++(int) {
     __path_iter t = *this;
-    ++__i;
+    ++*this;
     return t;
   }
   __path_iter& operator--() {
-    if (__i == (unsigned long)-1) *this = __p->__iter(true);
-    --__i;
+    const auto& s = __p->__s;
+    bool slashes = s.find_first_not_of('/') == s.npos;
+    if (__b == (unsigned long)-1 && !slashes && s.back() == '/') return __set(s.size()), *this;
+    unsigned long k = __b != (unsigned long)-1 ? s.find_last_not_of('/', __b - 1) : slashes ? s.npos : s.size() - 1;
+    unsigned long r = k == s.npos ? s.npos : s.rfind('/', k);
+    __set(r == s.npos ? 0 : r + 1);
     return *this;
   }
   __path_iter operator--(int) {
@@ -34,9 +53,7 @@ template <class P> struct __path_iter {
     --*this;
     return t;
   }
-  bool operator==(const __path_iter& o) const {
-    return __i == o.__i || (o.__i == (unsigned long)-1 && __i == __v.size()) || (__i == (unsigned long)-1 && o.__i == o.__v.size());
-  }
+  bool operator==(const __path_iter& o) const { return __b == o.__b; }
 };
 void __not_unicode();
 inline const __str& __unicode(const __str& s) {
@@ -286,17 +303,15 @@ class path {
   }
   using iterator = __path_iter<path>;
   using const_iterator = __path_iter<path>;
-  __path_iter<path> __iter(bool end) const {
+  __path_iter<path> begin() const {
     __path_iter<path> it;
-    if (!__s.empty() && __s.find_first_not_of('/') == __str::npos) it.__v.push_back(*this);
-    else for (__str& e : __elements()) it.__v.push_back(path(std::move(e)));
-    if (end) it.__i = it.__v.size();
+    it.__p = this;
+    if (!__s.empty()) it.__set(0);
     return it;
   }
-  __path_iter<path> begin() const { return __iter(false); }
   __path_iter<path> end() const {
     __path_iter<path> it;
-    it.__i = (unsigned long)-1, it.__p = this;
+    it.__p = this;
     return it;
   }
   template <class C, class Tr> friend basic_ostream<C, Tr>& operator<<(basic_ostream<C, Tr>& os, const path& p) {
@@ -1078,8 +1093,16 @@ inline bool is_empty(const path& p, error_code& ec) {
   file_status s = status(p, ec);
   if (ec) return false;
   if (is_directory(s)) {
-    directory_iterator it(p, ec);
-    return !ec && it == directory_iterator();
+    DIR* d = ::opendir(p.c_str());
+    if (!d) return __set_errno(ec), false;
+    bool empty = true;
+    for (struct dirent* e; empty && (errno = 0, (e = ::readdir(d)));) {
+      const char* n = e->d_name;
+      empty = n[0] == '.' && (n[1] == 0 || (n[1] == '.' && n[2] == 0));
+    }
+    if (empty && errno) __set_errno(ec);
+    ::closedir(d);
+    return !ec && empty;
   }
   return file_size(p, ec) == 0;
 }

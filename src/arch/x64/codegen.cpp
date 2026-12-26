@@ -719,10 +719,10 @@ class FuncGen : public FuncAlloc<FuncGen> {
         i64 copy_saved = 0, exits = 0;
         u64 ops[2] = {0, 0};
         u32 tys = 0;
-        bool stack_args = false, ymm = false, zmm = false, tls = false;
+        bool stack_args = false, ymm = false, zmm = false, tls = false, frame_addr = false;
     };
     [[gnu::always_inline]] void frame_note(FrameScan& s, const Inst* i) const {
-#define FTL_FRAME_OPS(b) (b(Op::VOp) | b(Op::GlobalAddr) | b(Op::MemCopy) | b(Op::Call) | b(Op::Ret))
+#define FTL_FRAME_OPS(b) (b(Op::VOp) | b(Op::GlobalAddr) | b(Op::MemCopy) | b(Op::Call) | b(Op::Ret) | b(Op::Syscall))
         Op op = i->op;
         s.ops[u32(op) >> 6] |= u64{1} << (u32(op) & 63);
         static_assert(u32(Ty::V512) < 32, "FrameScan::tys: one bit per Ty");
@@ -736,6 +736,8 @@ class FuncGen : public FuncAlloc<FuncGen> {
             s.tls |= i->imm >= 0 && mod_.globals[i->imm].tls;
         } else if (op == Op::MemCopy) {
             s.copy_saved += 2 * (i->imm / 16 - i->imm / 32 - i->imm % 32 / 16);
+        } else if (op == Op::Syscall) {
+            s.frame_addr |= asm_kind(i) == AsmOp::FrameAddr;
         } else {
             ++s.exits;
             if (op == Op::Call && has_stack_args(i)) s.stack_args = true;
@@ -756,7 +758,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
         has_zmm_ |= zmm;
         has_tls_ |= s.tls;
         has_calls_ |= calls;
-        omit_fp_ = opt_ && !s.stack_args && !keep_fp_;
+        omit_fp_ = opt_ && !s.stack_args && !s.frame_addr && !keep_fp_;
         xmm15_alloc_ = !has_zmm_;
         rf_ = &x64_register_file(omit_fp_, xmm15_alloc_);
     }
@@ -962,6 +964,11 @@ class FuncGen : public FuncAlloc<FuncGen> {
                                                  || y->ops[1]->imm == 8)));
                 if (!const_disp && scaled && !skip_[y->id] && all_folded_index_uses(y))
                     skip_[y->id] = Fold::ScaledIndex;
+                if (Inst* x = i->ops[0]; const_disp && opt_ && scaled_shift(x) && x->ty == Ty::I64 && !skip_[x->id]
+                    && uses_[x->id].size() == 1 && !x->ops[0]->is_const()
+                    && std::none_of(uses_[i->id].begin(), uses_[i->id].end(),
+                                    [](const Inst* u) { return u->op == Op::Add; }))
+                    skip_[x->id] = Fold::ScaledIndex;
             }
         }
         if (opt_ && seen(Op::Add))
@@ -2946,6 +2953,11 @@ class FuncGen : public FuncAlloc<FuncGen> {
                 b.m.scale = scale;
                 return b;
             }
+            if (disp_const(y) && skip_[x->id] == Fold::ScaledIndex) {
+                u8 scale = lea_index(x);
+                r.m = Mem{NoReg, in_reg(x) ? reg_of(x) : get_gpr(x, scratch), scale, i32(y->imm)};
+                return r;
+            }
             MemRef b = mem_of(addr->ops[0], scratch);
             if (disp_const(y)) {
                 if (fits_i32(b.m.disp + y->imm) && (b.sym < 0 || sym_disp(b, b.m.disp + y->imm))) {
@@ -3757,7 +3769,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
             case AsmOp::Sfence:
             case AsmOp::Barrier: fence_bytes(k); break;
             case AsmOp::Trap: a_.ud2(); return;
-            case AsmOp::StackPtr: a_.mov_rr(RAX, RSP, true); return;
+            case AsmOp::FrameAddr: a_.mov_rr(RAX, RBP, true); return;
             case AsmOp::Blob:
                 for (char c : mod_.strings[size]) a_.byte(u8(c));
                 return;
@@ -4771,7 +4783,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
         constexpr i32 page = 4096;
         auto probe = [&] {
             a_.alu_ri(Alu::Sub, RSP, page, true);
-            a_.alu_mi(Alu::Cmp, Mem{RSP, NoReg, 1, 0}, 0, false);
+            a_.alu_mi(Alu::Or, Mem{RSP, NoReg, 1, 0}, 0, false);
         };
         if (n > 16 * page && (!wrap_ || r11_unused())) {
             a_.lea(R11, Mem{RSP, NoReg, 1, -(n & -page)});

@@ -224,7 +224,7 @@ int tgmath_generic(StringView n) {
 }
 
 #if defined(FTL_ARCH_X64) || defined(FTL_ARCH_WASM)
-static const HeaderInt arch_header_ints[] = {{"FE_INVALID", 1}, {"FE_DIVBYZERO", 4}, {"FE_OVERFLOW", 8},
+static constexpr HeaderInt arch_header_ints[] = {{"FE_INVALID", 1}, {"FE_DIVBYZERO", 4}, {"FE_OVERFLOW", 8},
     {"FE_UNDERFLOW", 16}, {"FE_INEXACT", 32}, {"FE_ALL_EXCEPT", 61}, {"FE_TONEAREST", 0}, {"FE_DOWNWARD", 0x400},
     {"FE_UPWARD", 0x800}, {"FE_TOWARDZERO", 0xc00}, {"FP_ILOGB0", -2147483647LL - 1},
     {"FP_ILOGBNAN", -2147483647LL - 1}, {"MAP_32BIT", 0x40}, {"SYS_read", 0}, {"SYS_write", 1}, {"SYS_open", 2},
@@ -251,9 +251,11 @@ static const HeaderInt arch_header_ints[] = {{"FE_INVALID", 1}, {"FE_DIVBYZERO",
     {"SYS_io_uring_register", 427}, {"SYS_close_range", 436}, {"SYS_ioprio_set", 251}, {"SYS_ioprio_get", 252},
     {"SYS_epoll_pwait2", 441}, {"O_DIRECTORY", 0200000}, {"O_NOFOLLOW", 0400000}, {"O_DIRECT", 040000},
     {"SYS_pidfd_open", 434}, {"O_TMPFILE", 020200000}, {"SYS_sched_setaffinity", 203}, {"__NR_sched_setaffinity", 203},
-    {"__NR_sched_getaffinity", 204}, {"MINSIGSTKSZ", 2048}, {"SIGSTKSZ", 8192}};
+    {"__NR_sched_getaffinity", 204}, {"MINSIGSTKSZ", 2048}, {"SIGSTKSZ", 8192}, {"SYS_getcpu", 309},
+    {"__NR_getcpu", 309}, {"SYS_waitid", 247}, {"__NR_waitid", 247}, {"SYS_pidfd_send_signal", 424},
+    {"__NR_pidfd_send_signal", 424}, {"__NR_clone", 56}, {"__NR_futex", 202}};
 #elif defined(FTL_ARCH_A64)
-static const HeaderInt arch_header_ints[] = {{"FE_INVALID", 1}, {"FE_DIVBYZERO", 2}, {"FE_OVERFLOW", 4},
+static constexpr HeaderInt arch_header_ints[] = {{"FE_INVALID", 1}, {"FE_DIVBYZERO", 2}, {"FE_OVERFLOW", 4},
     {"FE_UNDERFLOW", 8}, {"FE_INEXACT", 16}, {"FE_ALL_EXCEPT", 31}, {"FE_TONEAREST", 0}, {"FE_DOWNWARD", 0x800000},
     {"FE_UPWARD", 0x400000}, {"FE_TOWARDZERO", 0xc00000}, {"FP_ILOGB0", -2147483647}, {"FP_ILOGBNAN", 2147483647},
     {"SYS_read", 63}, {"SYS_write", 64}, {"SYS_close", 57}, {"SYS_fstat", 80}, {"SYS_lseek", 62}, {"SYS_mmap", 222},
@@ -276,6 +278,8 @@ static const HeaderInt arch_header_ints[] = {{"FE_INVALID", 1}, {"FE_DIVBYZERO",
     {"SYS_ioprio_set", 30}, {"SYS_ioprio_get", 31}, {"SYS_epoll_pwait2", 441}, {"O_DIRECTORY", 040000},
     {"O_NOFOLLOW", 0100000}, {"O_DIRECT", 0200000}, {"SYS_pidfd_open", 434}, {"O_TMPFILE", 020040000},
     {"SYS_sched_setaffinity", 122}, {"__NR_sched_setaffinity", 122}, {"__NR_sched_getaffinity", 123},
+    {"SYS_getcpu", 168}, {"__NR_getcpu", 168}, {"SYS_waitid", 95}, {"__NR_waitid", 95},
+    {"SYS_pidfd_send_signal", 424}, {"__NR_pidfd_send_signal", 424}, {"__NR_clone", 220}, {"__NR_futex", 98},
 #if defined(FTL_OS_MACOS)
     {"MINSIGSTKSZ", 32768}, {"SIGSTKSZ", 131072}};
 #else
@@ -407,7 +411,7 @@ const HeaderInt* find_header_int(StringView name) {
         plain[0].v = target_char_min(), plain[1].v = target_char_max();
         return &plain[name[6] == 'A'];
     }
-    static const HeaderInt header_ints[] = {{"EOF", -1}, {"SEEK_SET", 0}, {"SEEK_CUR", 1}, {"SEEK_END", 2},
+    static constexpr HeaderInt header_ints[] = {{"EOF", -1}, {"SEEK_SET", 0}, {"SEEK_CUR", 1}, {"SEEK_END", 2},
         {"BUFSIZ", 8192}, {"FILENAME_MAX", 4096}, {"PATH_MAX", 4096}, {"NAME_MAX", 255}, {"_IOFBF", 0}, {"_IOLBF", 1},
         {"_IONBF", 2}, {"RAND_MAX", 2147483647}, {"EXIT_SUCCESS", 0}, {"EXIT_FAILURE", 1}, {"CHAR_BIT", 8}, {"WORD_BIT", 32}, {"LONG_BIT", 64},
         {"SCHAR_MIN", -128}, {"SCHAR_MAX", 127}, {"UCHAR_MAX", 255}, {"SHRT_MIN", -32768}, {"SHRT_MAX", 32767},
@@ -644,7 +648,13 @@ const HeaderInt* find_header_int(StringView name) {
         {"_CS_PATH", 0}, {"_CS_GNU_LIBC_VERSION", 2}, {"_CS_GNU_LIBPTHREAD_VERSION", 3}, {"F_ULOCK", 0}, {"F_LOCK", 1},
         {"F_TLOCK", 2}, {"F_TEST", 3}, {"MSG_NOERROR", 010000}, {"MSG_EXCEPT", 020000}, {"GETPID", 11}, {"GETVAL", 12},
         {"GETALL", 13}, {"GETNCNT", 14}, {"GETZCNT", 15}, {"SETVAL", 16}, {"SETALL", 17}, {"SEM_UNDO", 0x1000},
-        {"SHM_RDONLY", 010000}, {"SHM_RND", 020000}, {"SHM_LOCK", 11}, {"SHM_UNLOCK", 12}};
+        {"SHM_RDONLY", 010000}, {"SHM_RND", 020000}, {"SHM_LOCK", 11}, {"SHM_UNLOCK", 12},
+        {"EDQUOT", 122}, {"POLLRDHUP", 0x2000}, {"PR_SET_CHILD_SUBREAPER", 36}, {"PR_GET_CHILD_SUBREAPER", 37},
+        {"PR_SET_PTRACER", 0x59616d61}, {"PR_SET_PTRACER_ANY", -1, 'L'}, {"_SC_GETGR_R_SIZE_MAX", 69},
+        {"_SC_GETPW_R_SIZE_MAX", 70}, {"_SC_SYMLOOP_MAX", 173}, {"RE_DUP_MAX", 0x7fff}, {"WSTOPPED", 2},
+        {"WEXITED", 4}, {"WNOWAIT", 0x01000000}, {"CLD_EXITED", 1}, {"CLD_KILLED", 2}, {"CLD_DUMPED", 3},
+        {"CLD_TRAPPED", 4}, {"CLD_STOPPED", 5}, {"CLD_CONTINUED", 6}, {"CLONE_VM", 0x100}, {"CLONE_PIDFD", 0x1000},
+        {"CLONE_VFORK", 0x4000}};
     if (name.empty()
         || !(name[0] == '_' || (name[0] >= 'A' && name[0] <= 'Z') || name[0] == 'm' || name[0] == 't' || name[0] == 'p'
              || name[0] == 'e' || name[0] == 'l'))
@@ -664,14 +674,16 @@ const HeaderInt* find_header_int(StringView name) {
     }
     constexpr usize common = sizeof header_ints / sizeof header_ints[0];
     constexpr usize count = common + sizeof arch_header_ints / sizeof arch_header_ints[0];
-    auto entry = [](usize i) -> const HeaderInt& { return i < common ? header_ints[i] : arch_header_ints[i - common]; };
-    auto bucket = [](const char* p) {
+    static constexpr auto entry = [](usize i) -> const HeaderInt& {
+        return i < common ? header_ints[i] : arch_header_ints[i - common];
+    };
+    static constexpr auto bucket = [](const char* p) {
         return (u8(p[0]) * 131 + u8(p[1]) * 31 + u8(p[2])) & 511;
     };
     struct Index {
         u16 head[512] = {}, next[count] = {};
     };
-    static const Index idx = [&] {
+    static constexpr Index idx = [] {
         Index x;
         for (usize i = count; i-- > 0;) {
             usize b = bucket(entry(i).n);
@@ -736,7 +748,11 @@ static void header_gated_macros(I&& included, T&& text, F&& fn, N&& intm) {
         intm("_POSIX_TIMERS", 200809);
         text("_POSIX_VERSION 200809L\n_POSIX_THREADS 200809L\n_POSIX_MONOTONIC_CLOCK 0\n_XOPEN_VERSION 700\n");
     }
-    if (included("limits.h") || included("climits")) intm("_POSIX_ARG_MAX", 4096);
+    if (included("limits.h") || included("climits")) intm("_POSIX_ARG_MAX", 4096), intm("_POSIX_PIPE_BUF", 512);
+    if (included("sysexits.h"))
+        text("EX_OK 0\nEX__BASE 64\nEX_USAGE 64\nEX_DATAERR 65\nEX_NOINPUT 66\nEX_NOUSER 67\nEX_NOHOST 68\n"
+             "EX_UNAVAILABLE 69\nEX_SOFTWARE 70\nEX_OSERR 71\nEX_OSFILE 72\nEX_CANTCREAT 73\nEX_IOERR 74\n"
+             "EX_TEMPFAIL 75\nEX_PROTOCOL 76\nEX_NOPERM 77\nEX_CONFIG 78\nEX__MAX 78\n");
     if (included("dirent.h")) fn("IFTODT(mode) (((mode) & 0170000) >> 12)\nDTTOIF(dirtype) ((dirtype) << 12)\n");
     if (included("sys/time.h"))
         fn("timerisset(t) ((t)->tv_sec || (t)->tv_usec)\ntimerclear(t) ((t)->tv_sec = (t)->tv_usec = 0)\n"
@@ -1966,11 +1982,21 @@ struct Preprocessor {
                 "__builtin_altivec_", "__builtin_ppc_", "__builtin_wasm_", "__builtin_riscv_", "__builtin_amdgcn_",
                 "__builtin_nvvm_", "__builtin_ptx_", "__builtin_s390_", "__builtin_mips_", "__builtin_msa_",
                 "__builtin_loongarch_", "__builtin_lsx_", "__builtin_lasx_", "__builtin_hexagon_"};
+            auto fp_class_form = [](StringView a) {
+                StringView m = a.substr(10);
+                if (m == "finite") return true;
+                if (m.size() < 2 || (m.back() != 'f' && m.back() != 'l')) return false;
+                m.remove_suffix(1);
+                for (const char* c : {"isnan", "isinf", "isfinite", "finite", "isnormal", "signbit", "fpclassify",
+                                      "issignaling", "issubnormal", "iszero", "isinf_sign"})
+                    if (m == c) return true;
+                return false;
+            };
             r = arg == "__load" || arg == "__load_lax"
                 || (arg.starts_with("__builtin_") && none_of(lacks, [&](const char* x) { return arg == x; })
                     && none_of(lacks_prefix, [&](const char* x) { return arg.starts_with(x); })
                     && (arg.starts_with("__builtin_ia32_") ? interner().in_base(interner().intern(arg))
-                                                           : !unsupported_name(arg)))
+                                                           : !fp_class_form(arg) && !unsupported_name(arg)))
                 || atomic_builtin_name(arg) || (lex_options.cxx && (arg == "__underlying_type" || gnu_type_trait_name(arg)));
         } else if (q == "__has_feature" || q == "__has_extension") {
             static const char* const cxx_features[] = {"cxx_access_control_sfinae", "cxx_alias_templates",
@@ -3647,6 +3673,9 @@ struct Preprocessor {
                          s_elifdef = interner().intern("elifdef"), s_elifndef = interner().intern("elifndef");
         TokenSpan s = file_span(f);
         guards[f] = 0;
+        usize lead = 0;
+        while (lead + 1 < s.size() && s[lead].kind == Tok::Hash && s[lead + 1].line_start) ++lead;
+        s = TokenSpan(&s[lead], s.size() - lead);
         if (s.size() < 4 || s[0].kind != Tok::Hash || name_sym(s[1]) != s_ifndef || s[2].kind != Tok::Ident
             || !(s[3].line_start || s[3].kind == Tok::Eof))
             return 0;

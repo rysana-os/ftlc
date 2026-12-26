@@ -1377,7 +1377,7 @@ template <class D, bool C, bool NE, class R, class... A> class __ftl_fref {
   template <class F, class T = remove_reference_t<F>, class Q = conditional_t<C, const T, T>>
   requires(!is_same_v<remove_cv_t<T>, D> && !is_member_pointer_v<T> && !is_function_v<T> && __ok<Q&>)
   __ftl_fref(F&& f) noexcept
-      : __o((void*)addressof(f)), __f([](void* p, A... a) -> R { return invoke_r<R>(*(Q*)p, static_cast<A&&>(a)...); }) {}
+      : __o((void*)std::addressof(f)), __f([](void* p, A... a) -> R { return invoke_r<R>(*(Q*)p, static_cast<A&&>(a)...); }) {}
   R operator()(A... a) const noexcept(NE) { return __f(__o, static_cast<A&&>(a)...); }
 };
 template <class S> class function_ref;

@@ -2155,7 +2155,7 @@ void report_inline_notes(const Program& prog, Vec<IR::InlineNote> notes) {
     auto clean = [](String n) { return without_unnamed_ns(std::move(n)); };
     auto call_site = [](const Func* caller, StringView m) {
         if (usize c = m.rfind("::"); c != StringView::npos) m.remove_prefix(c + 2);
-        SrcLoc at = caller->loc, first{};
+        SrcLoc at = caller->def_loc.line ? caller->def_loc : caller->loc, first{};
         for (u32 l = at.line; l < at.line + 400; ++l)
             if (u32 c = diag_source_find_word(l, m); c && !(l == at.line && c <= at.col)) {
                 if (!first.line) first = {l, c};
@@ -2423,9 +2423,20 @@ void Parser::check_padding() {
         if (why.empty() && lines.size() != sd->fields.size()) why = "its members are not one declaration per line";
         for (u32 l = 1; l < lines.size() && why.empty(); ++l)
             if (lines[l] != lines[l - 1] + 1) why = "its member declarations are not on consecutive lines";
+        auto names_member = [&](const Field& f) {
+            if (!f.init_pos) return true;
+            for (usize j = f.init_pos, e = initializer_end(f.init_pos); j < e; ++j) {
+                if (toks_[j].kind != Tok::Ident) continue;
+                u32 s = toks_[j].sym;
+                if (s == S_this || any_of(sd->fields, [&](const Field& g) { return g.name == s; })
+                    || any_of(sd->methods, [&](const Func* m) { return m->name == s; }))
+                    return true;
+            }
+            return false;
+        };
         if (why.empty())
             for (const Field& f : sd->fields)
-                if (f.uses_this) {
+                if (f.uses_this && names_member(f)) {
                     StringView n = interner().name(f.name);
                     why = "the default initializer of '" + String(n) + "' refers to other members";
                     break;

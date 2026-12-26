@@ -21,7 +21,7 @@ struct FunctionSink {
 void optimize(Module& m, int level, FunctionSink* sink = nullptr);
 
 void instrument_profile(Module& m, const String& path, StringView digest);
-void attach_profile(Module& m, const String& path, StringView digest);
+int attach_profile(Module& m, const String& path, StringView digest);
 
 bool promote_allocas(Function& f, const Vec<Inst*>* only = nullptr);
 struct OfferedUses {

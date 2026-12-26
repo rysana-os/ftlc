@@ -135,6 +135,15 @@ Program Parser::run() {
     wrap_main_for_statics();
     if (Func* f = runtime_func(HookId::rt_tls_init); f && !f->body)
         f->body = mk_stmt(StmtKind::Block, {});
+    if (tls_lazy_ && tls_lazy_->body->list().size() == 1
+        && none_of(prog_.globals, [](const Var* g) { return g && g->tls_undef; })) {
+        tls_lazy_->body->list()[0] = mk_stmt(StmtKind::Empty, tls_lazy_->loc);
+        tls_flag_->tls = tls_flag_->lazy_guard = false;
+        tls_flag_->data.assign(int_type->size, 0);
+        tls_flag_->data[0] = 1;
+        tls_flag_->has_init = tls_flag_->is_const = tls_flag_->const_init = tls_flag_->ro_image = true;
+        tls_flag_->const_value = 1;
+    }
     if (Func* f = runtime_func(HookId::rt_tls_fini); f && !f->body) {
         Override in_fini(fn_, f);
         SrcLoc loc = tls_objs_.empty() ? SrcLoc{} : tls_objs_[0].obj->loc;
@@ -324,6 +333,12 @@ static Vec<Token> marker_call(Token at, u32 mark, const Vec<Token>& args, bool a
 
 static void place_vector_size(Vec<Token>& t, usize from, usize& w, usize i, Token at, const Vec<Token>& b, u32 mark) {
     Vec<Token> ins = marker_call(at, mark, b);
+    static const u32 sym_attr = interner().intern("__attribute__");
+    while (i + 1 < t.size() && t[i].kind == Tok::Ident && t[i].sym == sym_attr && t[i + 1].kind == Tok::LParen) {
+        usize c = i + 1;
+        for (int d = 0; c < t.size() && (d += (t[c].kind == Tok::LParen) - (t[c].kind == Tok::RParen)) > 0;) ++c;
+        i = c + 1;
+    }
     bool after_declarator = w > from && (t[w - 1].kind == Tok::Ident || t[w - 1].kind == Tok::RBrack)
         && i < t.size()
         && (t[i].kind == Tok::Semi || t[i].kind == Tok::Assign || t[i].kind == Tok::Comma || t[i].kind == Tok::RParen);
@@ -496,6 +511,32 @@ static void insert_at_decl_start(
         }
     }
     insert_tokens(t, k, w, ins);
+}
+
+static bool follows_body(const Vec<Token>& t, usize from, usize w) {
+    static const u32 sym_union = interner().intern("union");
+    for (int d = 0; w > from; --w) {
+        Tok kd = t[w - 1].kind;
+        if (kd == Tok::RParen || kd == Tok::RBrack) ++d;
+        else if ((kd == Tok::LParen || kd == Tok::LBrack) && --d < 0) return false;
+        else if (d == 0 && (kd == Tok::Semi || kd == Tok::LBrace || kd == Tok::Colon || kd == Tok::Comma))
+            return false;
+        else if (d == 0 && kd == Tok::RBrace) break;
+    }
+    if (w <= from) return false;
+    usize k = w - 1;
+    for (int d = 0; k > from; --k) {
+        if (t[k].kind == Tok::RBrace) ++d;
+        if (t[k].kind == Tok::LBrace && --d == 0) break;
+    }
+    if (k == from || t[k - 1].kind == Tok::RParen) return false;
+    for (usize j = k; j-- > from;) {
+        Tok kd = t[j].kind;
+        if (kd == Tok::Semi || kd == Tok::LBrace || kd == Tok::RBrace || kd == Tok::RParen) return false;
+        if (kd == Tok::KwStruct || kd == Tok::KwClass || kd == Tok::KwEnum || (kd == Tok::Ident && t[j].sym == sym_union))
+            return true;
+    }
+    return false;
 }
 
 static i64 gnu_mode_bytes(const Token& mt) {
@@ -696,7 +737,8 @@ static void strip_attributes(LexResult& lx, usize from, bool cxx) {
             }
         } else {
             bool prefix = leads_decl();
-            if (!prefix && (t[w - 1].kind == Tok::Ident || t[w - 1].kind == Tok::RBrack) && one_of_several(after)) {
+            if (!prefix && (t[w - 1].kind == Tok::Ident || t[w - 1].kind == Tok::RBrack)
+                && (one_of_several(after) || follows_body(t, from, w))) {
                 for (Token x : marker_call(at, sym_alignas_mark, arg, true)) {
                     if (x.sym == sym_alignas_mark) x.sym = sym_decl_align_mark;
                     t[w++] = x;

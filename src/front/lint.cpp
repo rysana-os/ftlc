@@ -51,7 +51,11 @@ void Parser::check_scoped_enum_compare(ExprKind op, Type* l, Type* r, SrcLoc loc
 void Parser::check_enum_conv(Expr* e, Type* to) {
     Type* t = Types::unqual(to);
     const EnumDef* d = cxx() && e->kind != ExprKind::InitList ? enum_def(t) : nullptr;
-    if (!d || d->key.empty() || d->anon || in_template_code()) return;
+    if (!d || d->key.empty() || d->anon) return;
+    if (in_template_code()
+        && (in_pattern_ || class_inst_depth_ || !fn_ || !fn_->inst_depth || in_runtime() || soft_depth > 0
+            || !((e->kind == ExprKind::Int && !e->var) || e->kind == ExprKind::Float)))
+        return;
     Type* f = Types::unqual(e->ty);
     if (f == t || !(f->is_arith() || f->is_enum)) return;
     diag_kind(DiagKind::FailedConversion, {{DiagEntity::Type, f}, {DiagEntity::Type, t}});

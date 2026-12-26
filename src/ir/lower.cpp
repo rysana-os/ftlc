@@ -89,6 +89,17 @@ static u32 vector_object_align(const Type* t, u64 isa = target_isa_bits, int dep
         return n == "__ftl_vy" && t->size % 32 == 0 ? 32 : 16;
     }
     if (!sd->vbases.empty() || sd->lib_base) return 0;
+    if (!sd->is_union && sd->fields.size() > 1 && sd->bases.empty()) {
+        u32 least = ~0u;
+        for (const Field& fd : sd->fields) {
+            const Type* p = fd.ty;
+            while (p && p->kind == TypeKind::Array) p = p->base;
+            u32 a = p && !fd.bit_width ? vector_object_align(p, isa, depth + 1) : 0;
+            if (!a || fd.offset % a) return 0;
+            least = std::min(least, a);
+        }
+        return least;
+    }
     u32 best = 0;
     auto part = [&](const Type* p, bool at_zero) {
         if (!at_zero) return false;
@@ -924,6 +935,8 @@ class Lowerer {
                 const Expr* p = x->a->a->kind == ExprKind::AddrOf ? x->a->a : x->a->b;
                 if (p->kind != ExprKind::AddrOf || p->a->ty->kind != TypeKind::Array) return true;
                 x = p->a;
+            } else if (x->kind == ExprKind::Deref && x->a->kind == ExprKind::AddrOf) {
+                x = x->a->a;
             } else {
                 return true;
             }
@@ -2322,7 +2335,9 @@ class Lowerer {
             } else if (e->kind == ExprKind::LogNot) {
                 e = e->a;
                 sign = -sign;
-            } else if (e->kind == ExprKind::Ne && e->b->kind == ExprKind::Int && e->b->ival == 0) {
+            } else if ((e->kind == ExprKind::Ne || e->kind == ExprKind::Eq) && e->b->kind == ExprKind::Int
+                       && e->b->ival == 0) {
+                if (e->kind == ExprKind::Eq) sign = -sign;
                 e = e->a;
             } else {
                 break;
@@ -2381,6 +2396,10 @@ class Lowerer {
                 return;
             default: break;
         }
+        if (bool neg = false; Expr* x = expect_short_circuit_arg(e, neg)) {
+            neg ? cond(x, f, t) : cond(x, t, f);
+            return;
+        }
         if (Expr* u = unpredictable_arg(e)) {
             Block* from = cur_;
             usize first = f_->blocks.size();
@@ -2395,6 +2414,33 @@ class Lowerer {
         Inst* v = value(e);
         if (!is_compare(v->op)) v = zero_test(v);
         cond_br(v, t, f);
+    }
+    static Expr* peel_truth(Expr* e, bool& neg) {
+        for (;;) {
+            if (e->kind == ExprKind::Cast && e->a->ty->is_integer() && e->ty->is_integer() && !e->ty->bitw
+                && (e->ty->kind == TypeKind::Bool || e->ty->size >= e->a->ty->size))
+                e = e->a;
+            else if ((e->kind == ExprKind::Ne || e->kind == ExprKind::Eq) && e->b->kind == ExprKind::Int
+                     && e->b->ival == 0)
+                neg ^= e->kind == ExprKind::Eq, e = e->a;
+            else if (e->kind == ExprKind::LogNot) e = e->a, neg = !neg;
+            else return e;
+        }
+    }
+    Expr* expect_short_circuit_arg(Expr* e, bool& neg) {
+        bool n = false;
+        Expr* c = peel_truth(e, n);
+        if (c->kind != ExprKind::Call || !c->fn || !c->fn->runtime || c->cargs().size() < 2) return nullptr;
+        StringView name = interner().name(c->fn->name);
+        if (name != "__builtin_expect" && name != "__builtin_expect_with_probability") return nullptr;
+        for (usize k = 1; k < c->cargs().size(); ++k) {
+            const Expr* a = c->cargs()[k];
+            while (a->kind == ExprKind::Cast) a = a->a;
+            if (a->kind != ExprKind::Int && a->kind != ExprKind::Float) return nullptr;
+        }
+        Expr* x = peel_truth(c->cargs()[0], n);
+        if (x->kind != ExprKind::LogAnd && x->kind != ExprKind::LogOr) return nullptr;
+        return neg = n, x;
     }
     static Expr* unpredictable_arg(Expr* e) {
         for (;;) {

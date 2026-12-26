@@ -204,7 +204,7 @@ bool Parser::is_type_start(usize k) const {
                     if (e) return names_type(e);
                     if (nss_.size() <= 1) return is_type_start(qe);
                     StringView n = interner().name(peek(qe).sym);
-                    return builtin_int_typedef(n) || is_ordering_name(peek(qe))
+                    return builtin_int_typedef(n) || is_ordering_name(peek(qe), qual_std)
                         || (is_function_wrapper_name(n) && peek(qe + 1).kind == Tok::Lt)
                         || (n == "function" && peek(qe + 1).kind == Tok::Ident);
                 }
@@ -569,8 +569,8 @@ DeclSpec Parser::decl_spec_impl(Type* base) {
     int qual_ns = -1;
     auto skip_qualifier = [&] {
         usize qe;
-        int q = qual_chain(0, &qe);
-        if (q == -1) return false;
+        int q = qual_chain(0, &qe, qual_ns);
+        if (q == -1 || qe == 0) return false;
         pos_ += qe;
         if (q >= 0 || q == -2) qual_ns = q;
         return true;
@@ -719,7 +719,7 @@ DeclSpec Parser::decl_spec_impl(Type* base) {
                     base = struct_spec();
                     continue;
                 }
-                if (!base && cxx() && is_ordering_name(t)) {
+                if (!base && cxx() && is_ordering_name(t, qual_ns)) {
                     base = ordering_named(n);
                     next();
                     continue;
@@ -1369,7 +1369,7 @@ bool Parser::elaborated_template_id(usize k) const {
         if (t == Tok::Eof || t == Tok::Semi || t == Tok::LBrace) return false;
         p += t == Tok::LParen ? 1 : t == Tok::RParen ? -1 : 0;
         if (p <= 0 && (d += angle_nesting(t)) <= 0) {
-            if (d < 0) return false;
+            if (d < 0) return d == -1 && t == Tok::Shr;
             break;
         }
     }
@@ -1784,10 +1784,16 @@ Type* Parser::enum_spec(StructDef* owner) {
             if (owner && !d.cls && c && c->is_struct() && c->sd == owner) d.cls = c;
         return t;
     };
+    auto c_tag = [&](Type* t) {
+        if (auto tag = c_enum_tags_.find(name); !cxx() && t && tag != c_enum_tags_.end() && t != tag->second)
+            for (const Entry& e : table_[name])
+                if (e.kind == EntryKind::Type && e.p == tag->second) t = static_cast<Type*>(e.p);
+        return t;
+    };
     Type* c_forward = nullptr;
     if (!cxx() && name && !fixed && !is(Tok::LBrace)) {
         type_lookup_ = true;
-        Type* prior = typedef_named(name);
+        Type* prior = c_tag(typedef_named(name));
         type_lookup_ = false;
         if (prior) {
             enum_ty = prior;
@@ -2036,7 +2042,7 @@ Type* Parser::enum_spec(StructDef* owner) {
         }
     }
     type_lookup_ = true;
-    Type* named = name ? typedef_named(name) : nullptr;
+    Type* named = name ? c_tag(typedef_named(name)) : nullptr;
     type_lookup_ = false;
     if (c_forward && named == enum_ty) table_[name].back().value = 1;
     if (name && !qual && named != enum_ty) {
@@ -2133,7 +2139,7 @@ void Parser::static_assertion() {
     usize start = pos_;
     i64 v = 1;
     String msg;
-    bool non_constant = false;
+    bool non_constant = false, off_end = false;
     SrcLoc cloc = loc;
     CeLast failed{};
     Expr* cond = nullptr;
@@ -2154,7 +2160,7 @@ void Parser::static_assertion() {
             msg = ": " + lx_.strings[peek(1).str];
         cond = e;
         if (constant_int(e, &v)) return true;
-        non_constant = ce_hard_;
+        non_constant = ce_hard_, off_end = ce_off_end_;
         failed = ce_last_;
         cloc = e->loc;
         return false;
@@ -2184,7 +2190,11 @@ void Parser::static_assertion() {
         fatal(cloc, "non-constant condition for static assertion");
     }
     if (!known && !cxx() && cond && !in_runtime()) fatal(cloc, "expression in static assertion is not constant");
-    if (!known && cond && !in_runtime() && !diag_quiet() && warn_on(Warn::StaticAssertUnchecked)
+    if (!known && cond && off_end && !in_pattern_) {
+        Override back(ce_off_end_, true);
+        constexpr_off_end(cloc);
+    }
+    else if (!known && cond && !in_runtime() && !diag_quiet() && warn_on(Warn::StaticAssertUnchecked)
         && !diag_line_in_system_header(toks_[start + 1].loc().line))
         unchecked_assertion(start + 1, cond_end, failed);
     if (known && v == 0) {
@@ -4056,6 +4066,7 @@ Type* Parser::declarator(Type* base, u32* name, Vec<Var*>* params, bool direct_i
             }
             if (pt->kind == TypeKind::Func) pt = ptr(pt);
             if (pt->kind == TypeKind::Struct) {
+            incomplete_param_decls_ += pt->sd && !pt->sd->complete;
                 pt = ref(pt);
                 pt->copy_in = true;
             }
@@ -4258,9 +4269,12 @@ Type* Parser::declarator(Type* base, u32* name, Vec<Var*>* params, bool direct_i
                 last_noexcept_ = sv_n, last_noexcept_strict_ = sv_ns, last_noexcept_spec_ = sv_nsp;
                 last_requires_ = sv_req;
             };
+            u32 ns_sv = cur_ns_;
+            bool ns_scope = cxx() && params && decl_ns_ >= 0 && class_body_depth_ == 0 && depth() == 0;
             push_scope();
             Type* qc = cxx() && params && qual_class_ && qual_class_->is_struct() && qual_class_->sd ? qual_class_ : nullptr;
-            if (qc) enter_class_scope(qc);
+            if (qc) enter_class_scope(qc), cur_ns_ = decl_ns_ >= 0 ? u32(decl_ns_) : qc->sd->ns;
+            else if (ns_scope) cur_ns_ = u32(decl_ns_);
             if (params)
                 for (Var* p : *params)
                     if (p->name) declare(p->name, EntryKind::Var, p, 0, {});
@@ -4293,6 +4307,7 @@ Type* Parser::declarator(Type* base, u32* name, Vec<Var*>* params, bool direct_i
             fn_ = saved_fn;
             this_var_ = saved_this;
             pop_scope();
+            cur_ns_ = ns_sv;
             trailing_ret_ = true;
         }
         if (arrow && cxx() && is_ident(S_requires)) {
@@ -5855,6 +5870,10 @@ void Parser::top_level() {
             if (here) {
                 cur_ns_ = here;
             } else {
+                if (e && !e->rt && !e->member && e->depth == 0 && e->ns == cur_ns_ && e->kind != EntryKind::Namespace
+                    && !in_runtime())
+                    error(toks_[pos_ - 1].loc(), "redefinition of '{}' as a different kind of entity: a namespace",
+                          interner().name(n));
                 auto is_ns = [](const Entry& x) { return x.kind == EntryKind::Namespace; };
                 if (n < table_.size() && any_of(table_[n], is_ns))
                     ns_dup_syms_.resize(max<usize>(ns_dup_syms_.size(), n + 1)), ns_dup_syms_[n] = true;
@@ -6186,8 +6205,9 @@ void Parser::top_level() {
                 Vec<Func*> stand_ins;
                 Vec<TArg> given;
                 if (!deduced_spec) given = spec_args_;
+                const Vec<TemplateDef*> cands = spec_tds_;
                 for (int exact = 1; exact >= 0 && !best; --exact)
-                    for (TemplateDef* td : spec_tds_) {
+                    for (TemplateDef* td : cands) {
                         if (given.size() > td->params.size()) continue;
                         Vec<Expr*> none;
                         Vec<TArg> tmp;
@@ -6377,6 +6397,9 @@ void Parser::top_level() {
                     skip_braces();
                     return;
                 }
+                if (incomplete_param_decls_ && cxx() && !f->runtime && !in_runtime() && !in_template_code()
+                    && warn_on(Warn::IncompleteParameter))
+                    incomplete_params(f, dloc);
                 if (!fn_try && in_runtime() && f->runtime && f->ty->base != auto_ret_) {
                     f->lazy = arena().make<LazyBody>(pos_, params);
                     skip_braces();

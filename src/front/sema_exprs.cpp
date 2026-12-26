@@ -2871,7 +2871,22 @@ Expr* Parser::member(Expr* base, const Field& f, u32 off) {
     e->in_union |= f.in_union;
     e->bit_width = f.bit_width;
     e->bit_offset = f.bit_offset;
+    if (e->in_union && f.ty->kind == TypeKind::Ptr && f.ty->base && f.ty->base->kind == TypeKind::Func && !f.ty->mem_of)
+        [[unlikely]] union_fn_member(base->ty, f);
     return e;
+}
+
+[[gnu::noinline]] void Parser::union_fn_member(const Type* u, const Field& f) {
+    if (in_runtime() || !u->is_struct() || !u->sd) return;
+    for (const Field& o : u->sd->fields)
+        if (&o != &f && (u->sd->is_union || o.in_union) && !o.bit_width && o.ty
+            && ((o.ty->kind == TypeKind::Ptr && !o.ty->mem_of && !(o.ty->base && o.ty->base->kind == TypeKind::Func))
+                || (o.ty->is_integer() && o.ty->size == f.ty->size))) {
+            String k = sig_key(f.ty->base);
+            fp_cast_from_[String()].insert(k);
+            fp_raw_.insert(std::move(k));
+            return;
+        }
 }
 
 Expr* Parser::pun(Expr* e) {

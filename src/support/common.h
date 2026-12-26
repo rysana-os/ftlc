@@ -54,7 +54,7 @@ enum class X87Op : u8 { Add, Sub, Mul, Div, Neg, Cmp, FromI64, FromF64, ToF64, T
     Log10, Exp, Exp2, Pow, Sin, Cos, Tan, Atan2, Fmod, Log1p, Exp2m1, CmpSig };
 enum class AsmOp : u8 {
     Syscall,       CpuidAB,       CpuidCD,       Xgetbv,        Rdtsc,         Pause,
-    Mfence,        Lfence,        Sfence,        StackPtr,      Barrier,       AtomicLoad,
+    Mfence,        Lfence,        Sfence,        FrameAddr,     Barrier,       AtomicLoad,
     AtomicStore,   AtomicXchg,    AtomicXadd,    AtomicCas,     AtomicAnd,     AtomicOr,
     AtomicXor,     ThreadPtr,     ReturnAddr,    X87,           Fenv,          AtomicNand,
     NakedBlob,     Blob,          AtomicCas16,   ConstantP,     AsmImpossible, AsmStmt,

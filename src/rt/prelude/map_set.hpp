@@ -628,7 +628,7 @@ struct __ftl_set_iter {
   using pointer = const K*;
   using reference = const K&;
   const K& operator*() const { return p->kv.first; }
-  const K* operator->() const { return addressof(p->kv.first); }
+  const K* operator->() const { return std::addressof(p->kv.first); }
   __ftl_set_iter& operator++() { p = Tr::inc(p, t); return *this; }
   __ftl_set_iter operator++(int) { __ftl_set_iter old = *this; p = Tr::inc(p, t); return old; }
   __ftl_set_iter& operator--() { p = Tr::dec(p, t); return *this; }

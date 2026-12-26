@@ -1080,7 +1080,7 @@ class FuncGen {
                     finish(i, ValType::I64);
                 }
                 return;
-            case AsmOp::StackPtr:
+            case AsmOp::FrameAddr:
                 gget(global_stack_pointer);
                 return finish(i, addr_type);
             case AsmOp::ThreadPtr:

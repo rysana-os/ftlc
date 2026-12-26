@@ -218,6 +218,23 @@ struct IncludeText {
         while (e < s.size() && is_ident_char(s[e])) ++e;
         return s.substr(from, e - from);
     }
+    static bool null_directive(StringView ln) {
+        usize k = 0;
+        while (k < ln.size() && (ln[k] == ' ' || ln[k] == '\t')) ++k;
+        if (k >= ln.size() || ln[k] != '#') return false;
+        StringView r = ln.substr(k + 1);
+        auto trim = [](StringView& t) {
+            while (!t.empty() && (t[0] == ' ' || t[0] == '\t' || t[0] == '\r')) t.remove_prefix(1);
+        };
+        trim(r);
+        if (r.empty() || r.starts_with("//")) return !ln.ends_with('\\');
+        if (!r.starts_with("/*")) return false;
+        usize c = r.find("*/", 2);
+        if (c == StringView::npos) return true;
+        r.remove_prefix(c + 2);
+        trim(r);
+        return r.empty();
+    }
     static bool plain_code(StringView ln) {
         while (!ln.empty() && (ln.back() == '\r' || ln.back() == ' ' || ln.back() == '\t')) ln.remove_suffix(1);
         if (ln.ends_with('\\')) return false;
@@ -255,6 +272,7 @@ struct IncludeText {
                 }
             }
             if (started_in) ln = code_from == 0 ? StringView{} : ln.substr(code_from);
+            else if (g.empty() && null_directive(ln)) continue;
             if (dir.empty()) {
                 if (g.empty() || d == 0) {
                     StringView t = ln;
@@ -310,7 +328,13 @@ struct IncludeText {
     }
     static bool only_closing(StringView t) {
         for (StringView ln : Ftl::split(t, '\n')) {
-            if (!directive_of(ln).empty()) continue;
+            if (StringView d = directive_of(ln); !d.empty()) {
+                StringView w = word(d, 0);
+                if (w == "if" || w == "ifdef" || w == "ifndef" || w.starts_with("elif") || w == "else" || w == "endif"
+                    || (w == "pragma" && word(d, 6) == "once"))
+                    continue;
+                return false;
+            }
             for (usize k = 0; k < ln.size() && !(ln[k] == '/' && k + 1 < ln.size() && ln[k + 1] == '/'); ++k)
                 if (ln[k] != '}' && ln[k] != ';' && ln[k] != ' ' && ln[k] != '\t' && ln[k] != '\r') return false;
         }

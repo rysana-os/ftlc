@@ -23,6 +23,7 @@ void diag_count_proven_safe();
 [[nodiscard]] bool diag_line_in_header(u32 line);
 [[nodiscard]] bool diag_line_in_system_header(u32 line);
 void diag_set_system_dirs(Vec<String> dirs);
+void diag_set_quiet_files(Vec<String> files);
 [[nodiscard]] u32 diag_source_find_word(u32 line, StringView word);
 bool diag_line_file(u32 line, const char** file, u32* file_line, bool presumed = false);
 [[nodiscard]] bool diag_source_line_has(u32 line, const char* text);
@@ -108,6 +109,10 @@ enum WarnGroups : u16 {
     X(SwitchNonInteger, "switch-non-integer", WDefault) \
     X(ReadOnlyAssignment, "read-only-assignment", WDefault) \
     X(RvalueRefToLvalue, "rvalue-reference-to-lvalue", WDefault) \
+    X(ReorderInitList, "reorder-init-list", WDefault) \
+    X(ConstexprOffEnd, "constexpr-off-end", WDefault) \
+    X(IncompleteParameter, "incomplete-parameter", WDefault) \
+    X(RangeForListDecay, "range-for-list-decay", WDefault) \
     X(IntegerComplex, "integer-complex", WDefault) \
     X(IncompatiblePointerTypes, "incompatible-pointer-types", WDefault | WAll)
 enum class Warn : u8 {

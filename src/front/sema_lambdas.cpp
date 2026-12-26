@@ -231,6 +231,21 @@ Expr* Parser::lambda_expr(SrcLoc loc) {
     if (!is(Tok::RBrack)) st->sd->sm.deleted |= SmMoveAssign | SmCtor;
     st->sd->closure_of = fn_;
     st->sd->ns = cur_ns_;
+    if (fn_ && cxx()) {
+        usize k = closer(pos_ - 1) + 1;
+        while (toks_[k].kind != Tok::LParen && toks_[k].kind != Tok::LBrace && toks_[k].kind != Tok::Eof) ++k;
+        bool defaults = false;
+        for (usize q = k + 1, end = toks_[k].kind == Tok::LParen ? closer(k) : k; q < end && !defaults; ++q)
+            defaults = toks_[q].kind == Tok::Assign;
+        for (u32 d = max<u32>(floor_, 1); defaults && d <= depth(); ++d)
+            for (u32 sym : scopes_[d]) {
+                const Entry* e = lookup(sym);
+                if (!e || e->depth != d || e->kind == EntryKind::Func || e->kind == EntryKind::Namespace
+                    || e->kind == EntryKind::Var)
+                    continue;
+                st->sd->local_names.push_back({sym, u8(e->kind), e->p, e->value});
+            }
+    }
     L->cls = st;
     L->coro_body = coro_body;
     if (has_coro_) {

@@ -250,6 +250,13 @@ Expr* Parser::var_template_ref(TemplateDef* td, SrcLoc loc) {
     auto done = [&](Var* g) {
         pop_scope();
         restore(st);
+        if (vtmpl_any_extern_ && !g->undefined)
+            if (auto it = var_tmpl_objects_.find(tkey("extern:")); it != var_tmpl_objects_.end() && it->second->undefined) {
+                Var* ev = it->second;
+                ev->alias = g, ev->undefined = false;
+                std::erase(prog_.globals, ev);
+                prog_.global_aliases.push_back(ev);
+            }
         return g->tls_dyn ? use_var(g, loc) : var_ref(g, loc);
     };
     push_floor_scope();
@@ -291,6 +298,18 @@ Expr* Parser::var_template_ref(TemplateDef* td, SrcLoc loc) {
     bool ref_decl = is(Tok::Amp) || is(Tok::AmpAmp);
     bool rref_decl = is(Tok::AmpAmp);
     pos_ = td == primary ? var_init : td->var_init;
+    if (vds.is_extern && is(Tok::Semi) && !any_dep) {
+        Var*& g = var_tmpl_objects_[tkey("extern:")];
+        if (!g) {
+            g = new_object(Types::unqual(vt)), g->name = primary->name, g->undefined = vtmpl_any_extern_ = true;
+            for (usize k = pos_; k-- > td->pos;)
+                if (toks_[k].kind == Tok::Ident && toks_[k].sym == primary->name) {
+                    g->loc = toks_[k].loc();
+                    break;
+                }
+        }
+        return done(g);
+    }
     bool paren_ref = vds.decltype_auto && is(Tok::LParen) && toks_[closer(pos_) + 1].kind == Tok::Semi;
     if (cxx() && ((ref_decl && !deduced) || paren_ref) && !any_dep && !is(Tok::LBrace)) {
         Expr* init = assignment();
@@ -720,6 +739,18 @@ static bool has_field(const StructDef* sd, u32 name) {
     return member_name(name) && any_of(sd->fields, [&](const Field& f) { return f.name == name; });
 }
 
+void Parser::incomplete_params(Func* f, SrcLoc loc) {
+    for (usize i = f->hidden; i < f->ty->params.size(); ++i) {
+        Type* p = f->ty->params[i];
+        Type* t = p->kind == TypeKind::Ref && p->copy_in ? Types::unqual(p->base) : nullptr;
+        if (t && t->is_struct() && t->sd && !t->sd->complete && !t->sd->lazy && !t->sd->tmpl && !is_dependent(t)) {
+            warning(Warn::IncompleteParameter, loc, "parameter {} of '{}' has incomplete type '{}'", i - f->hidden + 1,
+                    interner().name(f->cls ? f->method : f->name), Types::display(t));
+            return;
+        }
+    }
+}
+
 void Parser::dup_member(const StructDef* sd, u32 name, SrcLoc loc) {
     if (has_field(sd, name) && !(cxx() && name == sym_placeholder_))
         error(loc, "redeclaration of member '{}'", interner().name(name));
@@ -1107,7 +1138,7 @@ bool Parser::declares_member(StructDef* sd, u32 name) {
         || static_slot(sd, name, true) >= 0 || std::ranges::contains(sd->nested, name, &Pair<u32, Type*>::first)
         || std::ranges::contains(sd->nested_templates, name, &Pair<u32, TemplateDef*>::first)
         || any_of(member_templates_named(sd, name),
-                               [&](const TemplateDef* m) { return !friend_tmpls_.contains(m); })
+                               [&](const TemplateDef* m) { return !m->is_ctor && !friend_tmpls_.contains(m); })
         || std::ranges::contains(sd->using_members, name) || std::ranges::contains(sd->unsat_names, name);
 }
 
@@ -1922,6 +1953,7 @@ static bool binds_incomplete(const StructDef* sd, bool lazy_too = false) {
 
 Type* Parser::class_body(Type* st, u32 name) {
     StructDef* sd = st->sd;
+    u32 incomplete_at = incomplete_param_decls_;
     bool in_inst = false;
     for (const Type* o = sd->outer; o && o->is_struct() && !in_inst; o = o->sd->outer)
         in_inst = o->sd->tmpl || o->sd->spec_of;
@@ -3702,7 +3734,35 @@ Type* Parser::class_body(Type* st, u32 name) {
             Type* sv_init = init_class_;
             u32 sv_depth = field_init_depth_, sv_ns = cur_ns_;
             SavedSite sv_site = enter_site(Site::Member, 0, {});
-            softly([&] { return (f.init_throws = !no_throw(field_init(f, st)) || nn != not_noexcept_), true; }, true);
+            bool sv_sure = exchange(sure_fail_, false);
+            bool ok = softly([&] { return (f.init_throws = !no_throw(field_init(f, st)) || nn != not_noexcept_), true; }, true);
+            auto as_member = [&](bool loud) {
+                Type* sv_cls = cur_class_;
+                Var* sv_this = this_var_;
+                SoftMark m;
+                soft_enter(m);
+                if (loud) --soft_depth;
+                jmp_buf* sv_rec = loud ? exchange(recover_jmp, &m.jmp) : recover_jmp;
+                bool done = false;
+                sure_fail_ = false;
+                if (setjmp(m.jmp) == 0) {
+                    push_scope();
+                    enter_class_scope(st);
+                    cur_class_ = st;
+                    declare_this(st);
+                    field_init(f, st);
+                    done = !sfinae_fail_;
+                }
+                recover_jmp = sv_rec;
+                if (loud) ++soft_depth;
+                soft_leave(m, false, false);
+                cur_class_ = sv_cls, this_var_ = sv_this;
+                return done || !sure_fail_;
+            };
+            if (!ok && sure_fail_ && !class_inst_depth_ && class_body_depth_ <= 1 && !in_template_code() && !in_runtime()
+                && !as_member(false))
+                as_member(true);
+            sure_fail_ = sv_sure;
             leave_site(sv_site);
             init_class_ = sv_init, field_init_depth_ = sv_depth, cur_ns_ = sv_ns;
             no_exc_check_ = sv_check;
@@ -3710,6 +3770,12 @@ Type* Parser::class_body(Type* st, u32 name) {
             temps_.resize(mark);
             restore(s);
         }
+    if (incomplete_param_decls_ != incomplete_at && cxx() && sd->user_class && !class_inst_depth_ && class_body_depth_ <= 1
+        && !in_runtime() && !in_template_code()
+        && warn_on(Warn::IncompleteParameter))
+        for (usize j = 0; j < sd->methods.size(); ++j)
+            if (Func* m = sd->methods[j]; (m->lazy || m->body) && m->ty->params.size() > m->hidden)
+                incomplete_params(m, m->loc);
     if (wall_ && cxx() && warn_on(Warn::ResourceCopy) && !in_runtime()) note_resource_class(st);
     usize resume = pos_;
     for (auto& fr : friends) {
@@ -5147,6 +5213,8 @@ Expr* Parser::list_init(Type* cls, Expr* obj, Expr* list, SrcLoc loc, InitKind k
                     && !(a->kind == ExprKind::InitList && a->args().empty() && no_default(et))
                     && !(a->ty && (a->ty->is_arith() || a->ty->kind == TypeKind::Ptr) && a->kind != ExprKind::InitList && a->kind != ExprKind::Desig
                          && et->is_class() && !probe_convertible(a->ty, et))
+                    && !(a->ty && a->ty->kind == TypeKind::Array && a->kind != ExprKind::InitList && et->is_class()
+                         && !probe_convertible(a->is_lvalue() ? Types::ref(a->ty) : a->ty, et))
                     && !(a->kind == ExprKind::InitList && et->is_struct() && et->sd && !is_init_list(et) && !et->is_owning()
                          && !has_user_ctor(et) && !et->sd->polymorphic && !list_fits_aggregate(a, et));
                 if (viable && a->kind != ExprKind::InitList && a->kind != ExprKind::Desig && !et->is_class())
@@ -6819,7 +6887,7 @@ void Parser::method_body(Func* f, Vec<Var*>& params, Type* cls) {
     };
     bool rebind = false;
     for (usize i = 0, nb = f->lazy ? f->lazy->bindings.size() : 0; i < nb; ++i)
-        if (int k = bound_by_class(i); k > 0 || (k < 0 && !cls->sd->bases.empty())) {
+        if (int k = bound_by_class(i); k > 0 || (k < 0 && (f->tmpl_inst || !cls->sd->bases.empty()))) {
             u32 sym = f->lazy->bindings[i].first;
             Vec<Type*> bs;
             if (k > 0 || !f->tmpl_inst)
@@ -9125,7 +9193,7 @@ Expr* Parser::variant_visit(Expr* f, Expr* v, SrcLoc loc) {
     Var* res = nullptr;
     if (!is_void && !rt->is_scalar()) {
         res = prvalue_temp(rt, loc);
-        if (rt->is_class()) temp_dtor(res);
+        temp_dtor(res);
     }
     Expr* chain = nullptr;
     for (usize i = calls.size(); i-- > 0;) {

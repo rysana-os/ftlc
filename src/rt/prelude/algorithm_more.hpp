@@ -680,7 +680,7 @@ template <class C> class back_insert_iterator {
   using pointer = void;
   using reference = void;
   using container_type = C;
-  constexpr explicit back_insert_iterator(C& c) : container(addressof(c)) {}
+  constexpr explicit back_insert_iterator(C& c) : container(std::addressof(c)) {}
   back_insert_iterator(const C&&) = delete;
   constexpr back_insert_iterator& operator*() { return *this; }
   constexpr back_insert_iterator& operator++() { return *this; }
@@ -705,7 +705,7 @@ template <class C> class front_insert_iterator {
   using pointer = void;
   using reference = void;
   using container_type = C;
-  constexpr explicit front_insert_iterator(C& c) : container(addressof(c)) {}
+  constexpr explicit front_insert_iterator(C& c) : container(std::addressof(c)) {}
   constexpr front_insert_iterator& operator*() { return *this; }
   constexpr front_insert_iterator& operator++() { return *this; }
   constexpr front_insert_iterator operator++(int) { return *this; }
@@ -731,7 +731,7 @@ template <class C> class insert_iterator {
   using pointer = void;
   using reference = void;
   using container_type = C;
-  constexpr insert_iterator(C& c, __ftl_ins_it<C> i) : container(addressof(c)), iter(i) {}
+  constexpr insert_iterator(C& c, __ftl_ins_it<C> i) : container(std::addressof(c)), iter(i) {}
   constexpr insert_iterator& operator*() { return *this; }
   constexpr insert_iterator& operator++() { return *this; }
   constexpr insert_iterator& operator++(int) { return *this; }

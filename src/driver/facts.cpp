@@ -269,7 +269,7 @@ namespace {
 void put_at(String& out, u32 line) {
     const char* file;
     u32 l;
-    if (!line || !diag_line_file(line, &file, &l)) return;
+    if (!line || !diag_source_line_has(line, "") || !diag_line_file(line, &file, &l)) return;
     out += ", \"at\": ";
     out += Plugin::json_string(String(file) + ":" + std::to_string(l));
 }

@@ -980,7 +980,10 @@ template <unsigned long N> struct __ftl_span_n {
   constexpr operator long() const { return (long)N; }
 };
 template <class U, class T> concept __ftl_span_elem =
-    is_same_v<remove_cv_t<U>, remove_cv_t<T>> && (!is_const_v<U> || is_const_v<T>) && (!is_volatile_v<U> || is_volatile_v<T>);
+    (is_same_v<remove_cv_t<U>, remove_cv_t<T>> && (!is_const_v<U> || is_const_v<T>) &&
+     (!is_volatile_v<U> || is_volatile_v<T>)) ||
+    (!is_same_v<remove_cv_t<U>, remove_cv_t<T>> && (is_pointer_v<U> || is_member_pointer_v<U>) &&
+     is_convertible_v<U (*)[], T (*)[]>);
 template <class I, class T> concept __ftl_span_it = contiguous_iterator<I> && __ftl_span_elem<remove_reference_t<iter_reference_t<I>>, T>;
 template <class T> constexpr bool __ftl_span_ar = false;
 template <class T, unsigned long N> constexpr bool __ftl_span_ar<array<T, N>> = true;

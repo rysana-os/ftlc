@@ -2866,7 +2866,21 @@ bool Parser::starts_decl() {
         return true;
     if (spec && cxx() && is_ident(S_decltype) && peek(1).kind == Tok::LParen) {
         usize k = paren_close(1) + 1;
-        while (peek(k).kind == Tok::ColonColon && peek(k + 1).kind == Tok::Ident) k += 2;
+        for (bool named = false;;) {
+            if (peek(k).kind == Tok::ColonColon && peek(k + 1).kind == Tok::Ident) {
+                k += 2, named = true;
+                continue;
+            }
+            if (!named || peek(k).kind != Tok::Lt) break;
+            usize j = k;
+            for (int d = 0; peek(j).kind != Tok::Eof && peek(j).kind != Tok::Semi;) {
+                d += angle_nesting(peek(j++).kind);
+                if (d <= 0) break;
+            }
+            if (peek(j).kind == Tok::LParen) return false;
+            if (peek(j).kind != Tok::ColonColon) break;
+            k = j;
+        }
         Tok a = peek(k).kind;
         return a == Tok::Ident || a == Tok::Star || a == Tok::Amp || a == Tok::AmpAmp || a == Tok::KwConst
             || a == Tok::ColonColon || (a == Tok::Lt && k > paren_close(1) + 1);
@@ -2979,8 +2993,12 @@ bool Parser::starts_decl() {
             if (!(peek(k + 1).kind == Tok::Ident
                   && (a2 == Tok::Assign || a2 == Tok::LBrace || a2 == Tok::Semi || a2 == Tok::Comma || a2 == Tok::Colon
                       || a2 == Tok::LBrack || a2 == Tok::LParen))
-                && !(peek(k).kind == Tok::Star && (peek(k + 1).kind == Tok::Star || peek(k + 1).kind == Tok::KwConst))
-                && !(peek(k + 1).kind == Tok::LParen && (peek(k + 2).kind == Tok::Star
+                && !(peek(k).kind == Tok::Star
+                     && (peek(k + 1).kind == Tok::Star || peek(k + 1).kind == Tok::KwConst
+                         || ((peek(k + 1).kind == Tok::Amp || peek(k + 1).kind == Tok::AmpAmp)
+                             && peek(k + 2).kind == Tok::Ident)))
+                && !(peek(k + 1).kind == Tok::LParen
+                    && (peek(k + 2).kind == Tok::Star || peek(k + 2).kind == Tok::Amp
                     || (peek(k + 2).kind == Tok::Ident && peek(k + 3).kind == Tok::ColonColon)) && [&] {
                        usize sv = pos_, end = pos_ + k;
                        bool type = false;
@@ -4389,6 +4407,15 @@ Stmt* Parser::range_for(Stmt* s, DeclSpec& ds, Type* decl_ty, u32 name, SrcLoc l
         bool deduced = ds.is_auto || is_ctad_placeholder(Types::unqual(unref(decl_ty)));
         Type* et = deduced ? decayed_type(list->args()[0]) : common ? common : unref(decl_ty);
         if (et->kind == TypeKind::Array) et = ptr(et->base);
+        if (cxx() && !deduced && !common && et->is_class() && !is_dependent(et) && !in_runtime() && warn_on(Warn::RangeForListDecay))
+            for (Expr* a : list->args())
+                if (a->kind != ExprKind::InitList && a->ty->kind == TypeKind::Array
+                    && implicit_seq(decay(a), et).kind == ConvSeq::Bad) {
+                    warning(Warn::RangeForListDecay, a->loc,
+                            "no conversion from '{}' to '{}': the braced list's elements decay to pointers",
+                            Types::display(decayed_type(a)), Types::display(et));
+                    break;
+                }
         if (ds.is_auto && !in_runtime())
             for (Expr* a : list->args()) {
                 Type* at = decayed_type(a);

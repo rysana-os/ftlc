@@ -227,13 +227,18 @@ struct Options {
     Vec<Pair<String, String>> macro_prefix_map;
     u64 isa = 0;
     u64 max_memory = 0;
-    int opt_level = 0;
-    bool level_default = false;
-    bool deps_only = false;
-    u32 quote_count = 0;
-    u32 system_from = 0;
+    i64 c_stdc_version = 202311;
     enum class Lang : i8 { ByExtension, C, Cxx, Asm, AsmCpp };
     Vec<Lang> input_langs;
+    String facts;
+    String p1689_file, p1689_target;
+    String plugin_out;
+    String profile, pgo_train;
+    int opt_level = 0;
+    u32 quote_count = 0;
+    u32 system_from = 0;
+    bool level_default = false;
+    bool deps_only = false;
     Lang lang = Lang::ByExtension;
     bool cxx26 = false;
     Ftl::FixMode fix = Ftl::FixMode::Off;
@@ -241,9 +246,9 @@ struct Options {
     Tri contracts_on = Tri::Default;
     u8 contracts = Ftl::ContractEnforce;
     Tri x87_long_double = Tri::Default;
+    u8 pic = 0, pie = 0;
     bool reactor = false;
     bool c_before_c23 = false;
-    i64 c_stdc_version = 202311;
     bool gnu89_inline = false;
     bool compile_only = false;
     bool syntax_only = false;
@@ -260,15 +265,11 @@ struct Options {
     bool emit_ir = false;
     bool time_phases = false;
     bool time_json = false;
-    String facts;
-    String p1689_file, p1689_target;
     bool strict_std = false;
     LinkFlags link;
     bool zmm = false;
     bool plugin_trace = false;
     enum class Pgo : u8 { None, Generate, Use } pgo = Pgo::None;
-    String plugin_out;
-    String profile, pgo_train;
 };
 
 static void wasm_link_options(Options& o, const String& a, Vec<String>& warnings) {
@@ -1039,6 +1040,11 @@ Options parse_args(int argc, char** argv) {
         } else if (a.starts_with("-f")) {
             if (a == "-fno-omit-frame-pointer" || a == "-fomit-frame-pointer") o.link.frame_pointer = a[2] == 'n';
             const AcceptedOption* e = accepted_f_option(a);
+            if (StringView p = StringView(a).substr(a.starts_with("-fno-") ? 5 : 2);
+                p == "pic" || p == "PIC" || p == "pie" || p == "PIE") {
+                o.pic = a[2] == 'n' ? 0 : p[1] == 'I' ? 2 : 1, o.pie = p[2] == 'e' || p[2] == 'E' ? o.pic : 0;
+                if (o.pic) note_no_effect(a + " has no effect: FTLC's executables load at a fixed address");
+            }
             if (a == "-fopenmp-simd" || a == "-fno-openmp-simd") continue;
             if (a == "-fopenmp" || a == "-fopenacc" || a.starts_with("-fopenmp-"))
                 option_error("'%s': FTLC does not support OpenMP or OpenACC", a.c_str());
@@ -1311,6 +1317,9 @@ Options parse_args(int argc, char** argv) {
     if (Ftl::target_has_stack_protector && (o.link.ssp || o.link.ssp_strong || o.link.ssp_all))
         o.predefs.insert(0, o.link.ssp_all ? "#define __SSP_ALL__ 2\n"
                             : o.link.ssp ? "#define __SSP__ 1\n" : "#define __SSP_STRONG__ 3\n");
+    if (o.pic)
+        o.predefs.insert(0, std::format("#define __pic__ {0}\n#define __PIC__ {0}\n", int(o.pic))
+                                + (o.pie ? std::format("#define __pie__ {0}\n#define __PIE__ {0}\n", int(o.pie)) : ""));
     if (o.link.unsigned_char != !Ftl::arch_info.char_signed)
         o.predefs = (o.link.unsigned_char ? "#define __CHAR_UNSIGNED__ 1\n" : "#undef __CHAR_UNSIGNED__\n") + o.predefs;
     return o;
@@ -3211,7 +3220,14 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
         String id = FTLC_SRC_DIGEST;
 #endif
         if (opt.pgo == Options::Pgo::Generate) IR::instrument_profile(mod, path, id);
-        else IR::attach_profile(mod, path, id);
+        else if (int got = IR::attach_profile(mod, path, id); got && !Ftl::diag_no_warnings()) {
+            String shown = opt.profile.empty() ? opt.output + ".ftlprof" : opt.profile;
+            Ftl::diag_driver_message(false, "-fprofile-use: " + shown
+                                                + (got == 1 ? ": no profile: the result is the plain build"
+                                                            : ": the profile does not match this program (its source "
+                                                              "or the compiler changed since it was recorded): "
+                                                              "ignored; record it again with -fprofile-generate"));
+        }
     }
     if (lo.reached) report_unused_functions(prog, reached);
     if (undefined_uses.empty()) release_ast();
@@ -3675,6 +3691,7 @@ int compile_main(Options& opt) {
             setenv("FTLC_PROFILE", prof.c_str(), 1);
             int status = Run::exit_status(Run::spawn({"/bin/sh", "-c", cmd}, -1, -1, -1, 0));
             unsetenv("FTLC_PROFILE");
+            if (access(prof.c_str(), F_OK) != 0) use.pgo = Options::Pgo::None;
             if (access(prof.c_str(), F_OK) != 0 && !Ftl::diag_no_warnings())
                 Ftl::diag_driver_message(false, "--pgo-train: the training run wrote no profile (exit " + std::to_string(status)
                                                     + "; did the program end with _exit?): the result is the plain build");
@@ -3789,6 +3806,11 @@ int compile_main(Options& opt) {
     if (!sources || all_w) {
         Ftl::diag_set_no_warnings(true);
         Ftl::Plugin::link_warnings = !all_w;
+    } else {
+        Vec<String> quiet;
+        for (const Unit& u : units)
+            if (!u.fresh) quiet.push_back(u.shown.empty() ? u.path : u.shown);
+        Ftl::diag_set_quiet_files(std::move(quiet));
     }
     return compile(opt, &units, nullptr);
 }

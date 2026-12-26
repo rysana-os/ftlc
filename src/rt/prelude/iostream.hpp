@@ -2099,10 +2099,10 @@ template <class T, class C = char, class Tr = char_traits<C>, class D = long> cl
   using istream_type = basic_istream<C, Tr>;
   constexpr istream_iterator() {}
   constexpr istream_iterator(default_sentinel_t) {}
-  istream_iterator(istream_type& s) : __s(addressof(s)) { ++*this; }
+  istream_iterator(istream_type& s) : __s(std::addressof(s)) { ++*this; }
   istream_iterator(const istream_iterator&) = default;
   const T& operator*() const { return __v; }
-  const T* operator->() const { return addressof(__v); }
+  const T* operator->() const { return std::addressof(__v); }
   istream_iterator& operator++() {
     if (!(*__s >> __v)) __s = nullptr;
     return *this;
@@ -2127,7 +2127,7 @@ template <class T, class C = char, class Tr = char_traits<C>> class ostream_iter
   using char_type = C;
   using traits_type = Tr;
   using ostream_type = basic_ostream<C, Tr>;
-  ostream_iterator(ostream_type& s, const C* d = nullptr) : __s(addressof(s)), __d(d) {}
+  ostream_iterator(ostream_type& s, const C* d = nullptr) : __s(std::addressof(s)), __d(d) {}
   ostream_iterator& operator=(const T& v) {
     *__s << v;
     if (__d) *__s << __d;

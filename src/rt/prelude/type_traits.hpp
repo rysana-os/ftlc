@@ -1318,7 +1318,7 @@ template <class It> struct basic_const_iterator : __ftl_bci_cat<It> {
   constexpr const auto* operator->() const
     requires(is_lvalue_reference_v<iter_reference_t<It>> && same_as<remove_cvref_t<iter_reference_t<It>>, value_type>) {
     if constexpr (contiguous_iterator<It>) return to_address(__i);
-    else return addressof(*__i);
+    else return std::addressof(*__i);
   }
   constexpr basic_const_iterator& operator++() { ++__i; return *this; }
   constexpr void operator++(int) { ++__i; }
@@ -1381,7 +1381,7 @@ template <class It, class S>
 class common_iterator {
   struct __proxy {
     iter_value_t<It> __v;
-    constexpr const iter_value_t<It>* operator->() const noexcept { return addressof(__v); }
+    constexpr const iter_value_t<It>* operator->() const noexcept { return std::addressof(__v); }
   };
   struct __postfix {
     iter_value_t<It> __v;
@@ -1397,12 +1397,12 @@ class common_iterator {
   constexpr common_iterator(S s) : __s(static_cast<S&&>(s)), __k(1) {}
   template <class I2, class S2> requires(convertible_to<const I2&, It> && convertible_to<const S2&, S>)
   constexpr common_iterator(const common_iterator<I2, S2>& o) : __k(o.__k) {
-    if (__k) construct_at(addressof(__s), o.__s);
-    else construct_at(addressof(__i), o.__i);
+    if (__k) construct_at(std::addressof(__s), o.__s);
+    else construct_at(std::addressof(__i), o.__i);
   }
   constexpr common_iterator(const common_iterator& o) : __k(o.__k) {
-    if (__k) construct_at(addressof(__s), o.__s);
-    else construct_at(addressof(__i), o.__i);
+    if (__k) construct_at(std::addressof(__s), o.__s);
+    else construct_at(std::addressof(__i), o.__i);
   }
   template <class I2, class S2>
     requires(convertible_to<const I2&, It> && convertible_to<const S2&, S> && assignable_from<It&, const I2&>
@@ -1417,12 +1417,12 @@ class common_iterator {
     }
     __destroy();
     __k = o.__k;
-    if (__k) construct_at(addressof(__s), o.__s);
-    else construct_at(addressof(__i), o.__i);
+    if (__k) construct_at(std::addressof(__s), o.__s);
+    else construct_at(std::addressof(__i), o.__i);
   }
   constexpr void __destroy() {
-    if (__k) destroy_at(addressof(__s));
-    else destroy_at(addressof(__i));
+    if (__k) destroy_at(std::addressof(__s));
+    else destroy_at(std::addressof(__i));
   }
   constexpr ~common_iterator() { __destroy(); }
   constexpr decltype(auto) operator*() { return *__i; }
@@ -1433,7 +1433,7 @@ class common_iterator {
                  || constructible_from<iter_value_t<It>, iter_reference_t<It>>))
   {
     if constexpr (is_pointer_v<It> || requires(const It& i) { i.operator->(); }) return __i;
-    else if constexpr (is_reference_v<iter_reference_t<It>>) { auto&& t = *__i; return addressof(t); }
+    else if constexpr (is_reference_v<iter_reference_t<It>>) { auto&& t = *__i; return std::addressof(t); }
     else return __proxy{*__i};
   }
   constexpr common_iterator& operator++() { ++__i; return *this; }

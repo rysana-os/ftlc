@@ -1012,8 +1012,8 @@ template <class O, class T> struct __ftl_opt_range<O, T, true> {
   using __ftl_opt_view = void;
   using iterator = T*;
   using const_iterator = const T*;
-  T* begin() noexcept { return addressof(static_cast<O*>(this)->__v); }
-  const T* begin() const noexcept { return addressof(static_cast<const O*>(this)->__v); }
+  T* begin() noexcept { return std::addressof(static_cast<O*>(this)->__v); }
+  const T* begin() const noexcept { return std::addressof(static_cast<const O*>(this)->__v); }
   T* end() noexcept { return begin() + static_cast<O*>(this)->__has; }
   const T* end() const noexcept { return begin() + static_cast<const O*>(this)->__has; }
 };
@@ -1032,34 +1032,34 @@ class optional : public __ftl_opt_range<optional<T>, T> {
   optional() noexcept : __has(false) {}
   optional(nullopt_t) noexcept : __has(false) {}
   template <class Tag, class... A> requires(is_same_v<Tag, in_place_t> && is_constructible_v<T, A...>)
-  explicit optional(Tag, A&&... a) noexcept(is_nothrow_constructible_v<T, A...>) : __has(true) { new (addressof(__v)) T(static_cast<A&&>(a)...); }
+  explicit optional(Tag, A&&... a) noexcept(is_nothrow_constructible_v<T, A...>) : __has(true) { new (std::addressof(__v)) T(static_cast<A&&>(a)...); }
   template <class Tag, class F, class X> requires is_same_v<Tag, __ftl_opt_invoke_t>
   optional(Tag, F&& f, X&& x) : __has(true) {
-    new (addressof(__v)) T(invoke(static_cast<F&&>(f), static_cast<X&&>(x)));
+    new (std::addressof(__v)) T(invoke(static_cast<F&&>(f), static_cast<X&&>(x)));
   }
   template <class U, class... A> requires is_constructible_v<T, initializer_list<U>&, A...>
   explicit optional(in_place_t, initializer_list<U> il, A&&... a) : __has(true) {
-    new (addressof(__v)) T(il, static_cast<A&&>(a)...);
+    new (std::addressof(__v)) T(il, static_cast<A&&>(a)...);
   }
   template <class U = T> requires(!is_same_v<remove_cvref_t<U>, optional> && !is_same_v<remove_cvref_t<U>, in_place_t>
                                    && !(is_same_v<remove_cv_t<T>, bool> && __ftl_is_opt<remove_cvref_t<U>>)
                                    && is_constructible_v<T, U&&>)
-  explicit(!is_convertible_v<U&&, T>) optional(U&& v) noexcept(is_nothrow_constructible_v<T, U&&>) : __has(true) { new (addressof(__v)) T(static_cast<U&&>(v)); }
+  explicit(!is_convertible_v<U&&, T>) optional(U&& v) noexcept(is_nothrow_constructible_v<T, U&&>) : __has(true) { new (std::addressof(__v)) T(static_cast<U&&>(v)); }
   template <class U> requires(!is_same_v<U, T> && is_constructible_v<T, const U&>
                                && (is_same_v<remove_cv_t<T>, bool> || !__ftl_opt_from_any<T, optional<U>>))
   explicit(!is_convertible_v<const U&, T>) optional(const optional<U>& o) noexcept(is_nothrow_constructible_v<T, const U&>) : __has(o.__has) {
-    if (__has) new (addressof(__v)) T(o.__v);
+    if (__has) new (std::addressof(__v)) T(o.__v);
   }
   template <class U> requires(!is_same_v<U, T> && is_constructible_v<T, U&&>
                                && (is_same_v<remove_cv_t<T>, bool> || !__ftl_opt_from_any<T, optional<U>>))
   explicit(!is_convertible_v<U&&, T>) optional(optional<U>&& o) noexcept(is_nothrow_constructible_v<T, U&&>) : __has(o.__has) {
-    if (__has) new (addressof(__v)) T(static_cast<U&&>(o.__v));
+    if (__has) new (std::addressof(__v)) T(static_cast<U&&>(o.__v));
   }
   template <class U> requires(!is_same_v<U, T> && is_constructible_v<T, const U&> && is_assignable_v<T&, const U&>
                                && !__ftl_opt_from_any<T, optional<U>> && !__ftl_opt_assign_any<T, optional<U>>)
   optional& operator=(const optional<U>& o) {
     if (__has && o.__has) __v = o.__v;
-    else if (o.__has) new (addressof(__v)) T(o.__v), __has = true;
+    else if (o.__has) new (std::addressof(__v)) T(o.__v), __has = true;
     else reset();
     return *this;
   }
@@ -1067,19 +1067,19 @@ class optional : public __ftl_opt_range<optional<T>, T> {
                                && !__ftl_opt_from_any<T, optional<U>> && !__ftl_opt_assign_any<T, optional<U>>)
   optional& operator=(optional<U>&& o) {
     if (__has && o.__has) __v = static_cast<U&&>(o.__v);
-    else if (o.__has) new (addressof(__v)) T(static_cast<U&&>(o.__v)), __has = true;
+    else if (o.__has) new (std::addressof(__v)) T(static_cast<U&&>(o.__v)), __has = true;
     else reset();
     return *this;
   }
   optional(const optional&) requires is_trivially_copy_constructible_v<T> = default;
   optional(const optional& o) requires(!is_trivially_copy_constructible_v<T> && is_copy_constructible_v<T>) : __has(o.__has) {
-    if (__has) new (addressof(__v)) T(o.__v);
+    if (__has) new (std::addressof(__v)) T(o.__v);
   }
   optional(optional&&) requires is_trivially_move_constructible_v<T> = default;
   optional(optional&& o) noexcept(is_nothrow_move_constructible_v<T>)
     requires(!is_trivially_move_constructible_v<T> && is_move_constructible_v<T>)
       : __has(o.__has) {
-    if (__has) new (addressof(__v)) T(static_cast<T&&>(o.__v));
+    if (__has) new (std::addressof(__v)) T(static_cast<T&&>(o.__v));
   }
   ~optional() requires is_trivially_destructible_v<T> = default;
   ~optional() requires(!is_trivially_destructible_v<T>) {
@@ -1094,7 +1094,7 @@ class optional : public __ftl_opt_range<optional<T>, T> {
     requires(!__ftl_triv_copy_assign<T> && is_copy_constructible_v<T> && is_copy_assignable_v<T>) {
     if (__has && o.__has) __v = o.__v;
     else if (o.__has) {
-      new (addressof(__v)) T(o.__v);
+      new (std::addressof(__v)) T(o.__v);
       __has = true;
     } else reset();
     return *this;
@@ -1104,7 +1104,7 @@ class optional : public __ftl_opt_range<optional<T>, T> {
     requires(!__ftl_triv_move_assign<T> && is_move_constructible_v<T> && is_move_assignable_v<T>) {
     if (__has && o.__has) __v = static_cast<T&&>(o.__v);
     else if (o.__has) {
-      new (addressof(__v)) T(static_cast<T&&>(o.__v));
+      new (std::addressof(__v)) T(static_cast<T&&>(o.__v));
       __has = true;
     } else reset();
     return *this;
@@ -1114,7 +1114,7 @@ class optional : public __ftl_opt_range<optional<T>, T> {
   optional& operator=(U&& v) {
     if (__has) __v = static_cast<U&&>(v);
     else {
-      new (addressof(__v)) T(static_cast<U&&>(v));
+      new (std::addressof(__v)) T(static_cast<U&&>(v));
       __has = true;
     }
     return *this;
@@ -1141,8 +1141,8 @@ class optional : public __ftl_opt_range<optional<T>, T> {
     if (!__has) __ftl_throw_bad_optional();
     return static_cast<const T&&>(__v);
   }
-  T* operator->() { return addressof(__v); }
-  const T* operator->() const { return addressof(__v); }
+  T* operator->() { return std::addressof(__v); }
+  const T* operator->() const { return std::addressof(__v); }
   template <class U = remove_cv_t<T>> T value_or(U&& d) const& {
     if (__has) return __v;
     return static_cast<T>(static_cast<U&&>(d));
@@ -1174,14 +1174,14 @@ class optional : public __ftl_opt_range<optional<T>, T> {
   }
   template <class... A> requires is_constructible_v<T, A...> T& emplace(A&&... a) noexcept(is_nothrow_constructible_v<T, A...>) {
     reset();
-    new (addressof(__v)) T(static_cast<A&&>(a)...);
+    new (std::addressof(__v)) T(static_cast<A&&>(a)...);
     __has = true;
     return __v;
   }
   template <class U, class... A> requires is_constructible_v<T, initializer_list<U>&, A...>
   T& emplace(initializer_list<U> il, A&&... a) {
     reset();
-    new (addressof(__v)) T(il, static_cast<A&&>(a)...);
+    new (std::addressof(__v)) T(il, static_cast<A&&>(a)...);
     __has = true;
     return __v;
   }
@@ -1189,7 +1189,7 @@ class optional : public __ftl_opt_range<optional<T>, T> {
     if (__has && o.__has) __ftl_adl_swap(__v, o.__v);
     else if (o.__has) o.swap(*this);
     else if (__has) {
-      new (addressof(o.__v)) T(static_cast<T&&>(__v));
+      new (std::addressof(o.__v)) T(static_cast<T&&>(__v));
       __v.~T();
       o.__has = true, __has = false;
     }
@@ -1220,14 +1220,14 @@ template <class T> class optional<T&> {
   optional(nullopt_t) noexcept {}
   template <class U> requires(!is_same_v<remove_cvref_t<U>, optional> && !is_same_v<remove_cvref_t<U>, in_place_t>
                               && is_constructible_v<T&, U>)
-  explicit(!is_convertible_v<U, T&>) optional(U&& u) noexcept : __p(addressof(static_cast<T&>(u))), __has(true) {}
-  template <class U> explicit optional(in_place_t, U&& u) noexcept : __p(addressof(static_cast<T&>(u))), __has(true) {}
+  explicit(!is_convertible_v<U, T&>) optional(U&& u) noexcept : __p(std::addressof(static_cast<T&>(u))), __has(true) {}
+  template <class U> explicit optional(in_place_t, U&& u) noexcept : __p(std::addressof(static_cast<T&>(u))), __has(true) {}
   optional& operator=(nullopt_t) noexcept {
     reset();
     return *this;
   }
   template <class U> T& emplace(U&& u) noexcept {
-    __p = addressof(static_cast<T&>(u)), __has = true;
+    __p = std::addressof(static_cast<T&>(u)), __has = true;
     return *__p;
   }
   T* operator->() const noexcept { return __p; }

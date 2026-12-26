@@ -333,6 +333,10 @@ TemplateDef* Parser::parse_template_header() {
                     && toks_[pos_ - 1].kind != Tok::KwTypename && peek(1).kind != Tok::ColonColon
                     && peek(1).kind != Tok::Lt)
                     break;
+                if (k == Tok::Shr && d == 1 && pd == 0) {
+                    close_angle();
+                    break;
+                }
                 if (k == Tok::LParen) ++pd;
                 else if (k == Tok::RParen) --pd;
                 else if (pd == 0 && (k != Tok::Lt || !lt_compares(pos_, td))) d += angle_nesting(k);
@@ -2348,6 +2352,10 @@ void Parser::template_decl(TemplateDef* pre) {
     if (var_template_decl(td)) {
         if (lx_.sections && !in_runtime() && attrs_in(td->pos, SIZE_MAX).section)
             fatal(loc, "a section attribute on a variable template is not supported by FTLC yet");
+        if (TemplateDef* old = extern_var_template(td)) {
+            old->pos = td->pos, old->var_init = td->var_init, old->params = td->params;
+            return;
+        }
         if (!earlier_unit_template(td)) declare(td->name, EntryKind::Template, td, 0, loc);
         return;
     }
@@ -2822,6 +2830,22 @@ bool Parser::c_header_unseen(const Func* f) const {
     return true;
 }
 
+TemplateDef* Parser::extern_var_template(const TemplateDef* td) const {
+    auto declared_extern = [&](const TemplateDef* t) {
+        for (usize k = t->pos; k < t->var_init; ++k)
+            if (toks_[k].kind == Tok::KwExtern) return true;
+        return false;
+    };
+    if (depth() != 0 || class_body_depth_ != 0 || !td->is_var || declared_extern(td)) return nullptr;
+    const Entry* e = lookup(td->name);
+    if (!e || e->kind != EntryKind::Template || e->depth != 0) return nullptr;
+    auto* old = static_cast<TemplateDef*>(e->p);
+    if (old == td || !old->is_var || old->ns != td->ns || old->pos < tu_start_ || old->owner
+        || toks_[old->var_init].kind != Tok::Semi || old->params.size() != td->params.size())
+        return nullptr;
+    return declared_extern(old) ? old : nullptr;
+}
+
 bool Parser::earlier_unit_template(const TemplateDef* td) const {
     if (!tu_main_lines_ || depth() != 0 || class_body_depth_ != 0) return false;
     const Entry* e = lookup(td->name);
@@ -2855,7 +2879,7 @@ void Parser::type_key_to(Type* t, String& k) {
         type_key_to(plain.kind == TypeKind::Long ? plain.base : &plain, k);
         return;
     }
-    if (c_enum_keys_ && (t->is_enum || t->kind == TypeKind::UInt) && !t->chr) [[unlikely]]
+    if (c_enum_keys_ && (t->is_enum || t->kind == TypeKind::UInt) && !t->chr && !scoped_enum(t)) [[unlikely]]
         if (const char* s = t->kind == TypeKind::Int || t->kind == TypeKind::UInt ? "int" : Types::scalar_str(t)) {
             k += s;
             return;

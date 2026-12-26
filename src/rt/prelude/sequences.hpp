@@ -926,7 +926,7 @@ struct __ftl_list_iter {
   explicit __ftl_list_iter(__ftl_lnode<T>* q) noexcept : p(q) {}
   template <bool C2> requires(C && !C2) __ftl_list_iter(const __ftl_list_iter<T, C2>& o) noexcept : p(o.p) {}
   reference operator*() const { return p->v; }
-  pointer operator->() const { return addressof(p->v); }
+  pointer operator->() const { return std::addressof(p->v); }
   __ftl_list_iter& operator++() { p = p->next; return *this; }
   __ftl_list_iter operator++(int) { __ftl_list_iter o = *this; p = p->next; return o; }
   __ftl_list_iter& operator--() { p = p->prev; return *this; }
@@ -1368,7 +1368,7 @@ template <class T, bool C = false> struct __ftl_flist_iter { using __ftl_unsz_it
   explicit __ftl_flist_iter(__ftl_fnode<T>* q) : p(q) {}
   template <bool C2> requires(C && !C2) __ftl_flist_iter(const __ftl_flist_iter<T, C2>& o) : p(o.p) {}
   reference operator*() const { return p->v; }
-  pointer operator->() const { return addressof(p->v); }
+  pointer operator->() const { return std::addressof(p->v); }
   __ftl_flist_iter& operator++() { p = p->next; return *this; }
   __ftl_flist_iter operator++(int) { __ftl_flist_iter o = *this; p = p->next; return o; }
   template <bool C2> bool operator==(const __ftl_flist_iter<T, C2>& o) const { return p == o.p; }
